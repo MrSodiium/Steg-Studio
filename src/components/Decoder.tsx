@@ -19,6 +19,8 @@ import {
 } from 'lucide-react';
 import { decodeMessageFromImage, probeSteganographyHeader } from '../utils/steganography';
 import { DecodeResult } from '../types';
+import { FilePreview } from './FilePreview';
+import { addHistoryEntry } from '../utils/historyLog';
 
 interface DecoderProps {
   initialImageSrc?: string | null;
@@ -148,6 +150,16 @@ export const Decoder: React.FC<DecoderProps> = ({ initialImageSrc, initialPasswo
           if (result.success) {
             setDecodeResult(result);
             setErrorMessage(null);
+            addHistoryEntry({
+              operation: 'decode',
+              mediaType: 'image',
+              fileName: imageMeta?.name || 'Stego Image',
+              method: `${result.bitsPerChannel}-bit RGB LSB`,
+              isEncrypted: result.isEncrypted,
+              payloadBytes: result.payloadLength,
+              carrierSizeBytes: imageMeta?.sizeBytes,
+              details: imageMeta ? `${imageMeta.width}×${imageMeta.height}px` : undefined,
+            });
           } else {
             setDecodeResult(null);
             // Plausible deniability: Never reveal that the media is encrypted if credentials are invalid
@@ -268,23 +280,17 @@ export const Decoder: React.FC<DecoderProps> = ({ initialImageSrc, initialPasswo
               />
 
               {imageSrc ? (
-                <div className="space-y-3">
-                  <div className="max-h-56 mx-auto flex items-center justify-center overflow-hidden rounded-lg border border-slate-800 bg-slate-950">
-                    <img
-                      src={imageSrc}
-                      alt="Stego carrier preview"
-                      className="max-h-52 object-contain select-none"
-                      referrerPolicy="no-referrer"
-                    />
-                  </div>
-                  <div className="flex flex-wrap items-center justify-center gap-2 text-xs text-slate-400">
-                    <span className="font-medium text-slate-200 truncate max-w-[200px]">{imageMeta?.name}</span>
-                    <span>•</span>
-                    <span className="font-mono text-emerald-400">{imageMeta?.width} × {imageMeta?.height} px</span>
-                    <span>•</span>
-                    <span className="text-slate-400">{(imageMeta?.sizeBytes ? imageMeta.sizeBytes / 1024 : 0).toFixed(1)} KB</span>
-                  </div>
-                </div>
+                <FilePreview
+                  src={imageSrc}
+                  kind="image"
+                  fileName={imageMeta?.name}
+                  width={imageMeta?.width}
+                  height={imageMeta?.height}
+                  sizeBytes={imageMeta?.sizeBytes}
+                  accent="emerald"
+                  heading="Stego Image Preview"
+                  onReplace={() => fileInputRef.current?.click()}
+                />
               ) : (
                 <div className="py-10 space-y-3">
                   <div className="w-12 h-12 rounded-full bg-slate-800/80 flex items-center justify-center mx-auto text-emerald-400 border border-slate-700">

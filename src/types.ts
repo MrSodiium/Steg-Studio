@@ -90,6 +90,33 @@ export interface SteganalysisMetric {
   status: 'normal' | 'suspicious' | 'anomalous';
 }
 
+export interface EntropyHeatmapHotspot {
+  col: number;
+  row: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  entropy: number;
+}
+
+export interface EntropyHeatmapData {
+  cols: number;
+  rows: number;
+  blockWidth: number;
+  blockHeight: number;
+  imageWidth: number;
+  imageHeight: number;
+  /** Normalized LSB spatial entropy values [0..1] in row-major order */
+  values: number[];
+  minEntropy: number;
+  meanEntropy: number;
+  maxEntropy: number;
+  /** Percentage of grid blocks with entropy >= 0.92 */
+  highEntropyCoverage: number;
+  hotspots: EntropyHeatmapHotspot[];
+}
+
 export interface SteganalysisReport {
   mediaType: MediaType;
   fileName: string;
@@ -104,6 +131,7 @@ export interface SteganalysisReport {
     severity: 'info' | 'warning' | 'danger';
   }[];
   visualArtifactUrl?: string;
+  entropyHeatmap?: EntropyHeatmapData;
 }
 
 export type FeedbackCategory = 'general' | 'bug' | 'feature' | 'cryptography';
@@ -124,3 +152,19 @@ export interface FeedbackItem {
   attachmentName?: string;
   attachmentDataUrl?: string;
 }
+
+export type HistoryOperation = 'encode' | 'decode';
+
+export interface HistoryLogEntry {
+  id: string;
+  timestamp: number;
+  operation: HistoryOperation;
+  mediaType: MediaType;
+  fileName: string;
+  method: string;
+  isEncrypted: boolean;
+  payloadBytes: number;
+  carrierSizeBytes?: number;
+  details?: string;
+}
+

@@ -11,16 +11,19 @@ import {
   Sparkles,
   Lock,
   ChevronRight,
-  Shield
+  Shield,
+  Compass,
+  History
 } from 'lucide-react';
 import { MediaType } from '../types';
+import { AppTab } from './Header';
 
 interface SidebarDrawerProps {
   isOpen: boolean;
   onClose: () => void;
   activeMediaType: MediaType;
   onSelectMediaType: (type: MediaType) => void;
-  onSelectTab: (tab: 'studio' | 'steganalysis' | 'security' | 'feedback') => void;
+  onSelectTab: (tab: AppTab) => void;
   activeTab: string;
 }
 
@@ -138,6 +141,29 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
 
         {/* Scrollable Content */}
         <div className="flex-1 overflow-y-auto p-4 space-y-6">
+          {/* Overview / Introduction Link */}
+          <button
+            type="button"
+            onClick={() => {
+              onSelectTab('home');
+              onClose();
+            }}
+            className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+              activeTab === 'home'
+                ? 'bg-slate-800/90 border-emerald-500 text-emerald-400'
+                : 'bg-slate-950/60 border-slate-800/80 text-slate-200 hover:bg-slate-800/50 hover:border-slate-700'
+            }`}
+          >
+            <Compass className="w-4 h-4 text-emerald-400 shrink-0" />
+            <div className="flex-1 min-w-0">
+              <div className="text-xs font-bold">Overview & How It Works</div>
+              <div className="text-[11px] text-slate-400 truncate">
+                Introduction, cryptographic pipeline & workspace guide
+              </div>
+            </div>
+            <ChevronRight className="w-4 h-4 text-slate-500 shrink-0" />
+          </button>
+
           {/* Plausible Deniability Banner */}
           <div className="p-3.5 rounded-xl bg-emerald-950/30 border border-emerald-800/40 text-xs space-y-1">
             <div className="flex items-center gap-1.5 text-emerald-400 font-semibold">
@@ -249,6 +275,22 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
             </span>
 
             <div className="space-y-2">
+              <button
+                type="button"
+                onClick={() => {
+                  onSelectTab('history');
+                  onClose();
+                }}
+                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl border text-left transition-all ${
+                  activeTab === 'history'
+                    ? 'bg-slate-800 text-emerald-400 border-emerald-500/30'
+                    : 'bg-slate-950/40 border-slate-800/60 text-slate-300 hover:bg-slate-800/40 hover:text-white'
+                }`}
+              >
+                <History className="w-4 h-4 text-emerald-400" />
+                <span className="text-xs font-medium">Operation History Log (Metadata)</span>
+              </button>
+
               <button
                 type="button"
                 onClick={() => {

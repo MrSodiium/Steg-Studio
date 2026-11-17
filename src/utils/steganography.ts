@@ -35,14 +35,31 @@ export function calculateCapacity(
   return { totalCapacityBytes, maxPayloadBytes, headerOverheadBytes };
 }
 
+const yieldFrame = (): Promise<void> =>
+  new Promise((resolve) => {
+    if (typeof requestAnimationFrame !== 'undefined') {
+      requestAnimationFrame(() => resolve());
+    } else {
+      setTimeout(resolve, 0);
+    }
+  });
+
 /**
  * Encodes a secret message into an ImageData object using LSB steganography.
  */
 export async function encodeMessageInImage(
   imageSource: HTMLImageElement | HTMLCanvasElement,
   message: string,
-  options: StegoOptions
+  options: StegoOptions,
+  onProgress?: (progress: number, stage: string) => void
 ): Promise<EncodeResult> {
+  const report = (progress: number, stage: string) => {
+    onProgress?.(Math.min(100, Math.max(0, Math.round(progress))), stage);
+  };
+
+  report(8, 'Rasterizing carrier image onto canvas...');
+  await yieldFrame();
+
   const width = 'naturalWidth' in imageSource ? imageSource.naturalWidth || imageSource.width : imageSource.width;
   const height = 'naturalHeight' in imageSource ? imageSource.naturalHeight || imageSource.height : imageSource.height;
 
@@ -73,11 +90,15 @@ export async function encodeMessageInImage(
   const isEncrypted = options.usePassword && !!options.password && options.password.trim().length > 0;
 
   if (isEncrypted && options.password) {
+    report(28, 'Deriving AES-256-GCM key via PBKDF2-SHA256...');
+    await yieldFrame();
     const encrypted = await encryptWithPassword(message, options.password);
     payloadBytes = encrypted.ciphertext;
     salt = encrypted.salt;
     iv = encrypted.iv;
   } else {
+    report(28, 'Serializing UTF-8 message payload...');
+    await yieldFrame();
     const encoder = new TextEncoder();
     payloadBytes = encoder.encode(message);
   }
@@ -123,7 +144,7 @@ export async function encodeMessageInImage(
   packet.set(payloadBytes, offset);
 
   // Verify capacity
-  const { totalCapacityBytes, maxPayloadBytes } = calculateCapacity(
+  const { totalCapacityBytes } = calculateCapacity(
     width,
     height,
     options.bitsPerChannel,
@@ -136,14 +157,26 @@ export async function encodeMessageInImage(
     );
   }
 
+  report(52, `Modulating ${options.bitsPerChannel}-bit RGB LSB planes...`);
+  await yieldFrame();
+
   // Embed packet into RGB channels
   embedPacketIntoPixels(stegoImageData.data, packet, options.bitsPerChannel);
+
+  report(74, 'Writing modulated pixel matrix...');
+  await yieldFrame();
 
   // Put modified data back to stego canvas
   stegoCtx.putImageData(stegoImageData, 0, 0);
 
+  report(84, 'Calculating PSNR & MSE quality metrics...');
+  await yieldFrame();
+
   // Calculate PSNR & MSE
   const { psnr, mse } = calculateQualityMetrics(originalImageData, stegoImageData);
+
+  report(94, 'Packaging lossless PNG carrier...');
+  await yieldFrame();
 
   // Generate output URLs & Blobs
   const originalDataUrl = canvas.toDataURL('image/png');
@@ -155,6 +188,8 @@ export async function encodeMessageInImage(
       else reject(new Error('Failed to create PNG blob from canvas'));
     }, 'image/png');
   });
+
+  report(100, 'Encoding complete');
 
   return {
     stegoDataUrl,

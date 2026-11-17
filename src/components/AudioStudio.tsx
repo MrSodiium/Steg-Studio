@@ -21,6 +21,7 @@ import {
 import { encodeMessageInAudio, decodeMessageFromAudio } from '../utils/audioSteganography';
 import { analyzeAudio } from '../utils/steganalysis';
 import { SteganalysisReport } from '../types';
+import { addHistoryEntry } from '../utils/historyLog';
 
 interface AudioStudioProps {
   onSendToForensics?: (file: File) => void;
@@ -147,6 +148,16 @@ export const AudioStudio: React.FC<AudioStudioProps> = () => {
         password: usePassword ? password : undefined,
       });
       setEncodedResult(result);
+      addHistoryEntry({
+        operation: 'encode',
+        mediaType: 'audio',
+        fileName: audioFile.name,
+        method: '16-bit PCM Sample LSB',
+        isEncrypted: usePassword && !!password,
+        payloadBytes: new TextEncoder().encode(message).length,
+        carrierSizeBytes: result.audioBlob.size,
+        details: `${(result.sampleRate / 1000).toFixed(1)} kHz · ${result.duration.toFixed(1)}s`,
+      });
     } catch (err: unknown) {
       setEncodeError(err instanceof Error ? err.message : 'Encoding failed.');
     } finally {
@@ -171,6 +182,15 @@ export const AudioStudio: React.FC<AudioStudioProps> = () => {
         setDecodedMessage(result.message);
         setIsDecryptedWithPassword(result.isEncrypted);
         setDecodeError(null);
+        addHistoryEntry({
+          operation: 'decode',
+          mediaType: 'audio',
+          fileName: decodeFile.name,
+          method: '16-bit PCM Sample LSB',
+          isEncrypted: result.isEncrypted,
+          payloadBytes: new TextEncoder().encode(result.message).length,
+          carrierSizeBytes: decodeFile.size,
+        });
       } else {
         // PLAUSIBLE DENIABILITY: Never reveal if the audio is encrypted
         setDecodeError('No readable message detected in this audio track. (If protected, verify your secret password).');

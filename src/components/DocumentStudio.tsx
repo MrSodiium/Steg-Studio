@@ -25,6 +25,8 @@ import {
 } from '../utils/documentSteganography';
 import { analyzeDocument } from '../utils/steganalysis';
 import { SteganalysisReport } from '../types';
+import { FilePreview } from './FilePreview';
+import { addHistoryEntry } from '../utils/historyLog';
 
 export const DocumentStudio: React.FC = () => {
   const [subTab, setSubTab] = useState<'encode' | 'decode' | 'steganalysis'>('encode');
@@ -91,6 +93,15 @@ export const DocumentStudio: React.FC = () => {
         });
         setStegoTextResult(res.stegoText);
         setBinaryDocResult(null);
+        addHistoryEntry({
+          operation: 'encode',
+          mediaType: 'document',
+          fileName: 'Text Cover Snippet',
+          method: 'Zero-Width Unicode',
+          isEncrypted: usePassword && !!password,
+          payloadBytes: new TextEncoder().encode(message).length,
+          details: `${coverText.length} visible chars`,
+        });
       } else {
         if (!uploadDocFile) {
           setEncodeError('Please choose a document file (PDF, DOCX, etc.).');
@@ -103,6 +114,15 @@ export const DocumentStudio: React.FC = () => {
         });
         setBinaryDocResult({ downloadUrl: res.downloadUrl, size: res.stegoSize });
         setStegoTextResult(null);
+        addHistoryEntry({
+          operation: 'encode',
+          mediaType: 'document',
+          fileName: uploadDocFile.name,
+          method: 'EOF Trailer Stream',
+          isEncrypted: usePassword && !!password,
+          payloadBytes: new TextEncoder().encode(message).length,
+          carrierSizeBytes: res.stegoSize,
+        });
       }
     } catch (err: unknown) {
       setEncodeError(err instanceof Error ? err.message : 'Encoding failed.');
@@ -140,6 +160,15 @@ export const DocumentStudio: React.FC = () => {
         setDecodedMessage(result.message);
         setIsDecryptedWithPassword(result.isEncrypted);
         setDecodeError(null);
+        addHistoryEntry({
+          operation: 'decode',
+          mediaType: 'document',
+          fileName: decodeInputMode === 'file' && decodeFile ? decodeFile.name : 'Pasted Unicode Text',
+          method: decodeInputMode === 'file' ? 'EOF Trailer / Document' : 'Zero-Width Unicode',
+          isEncrypted: result.isEncrypted,
+          payloadBytes: new TextEncoder().encode(result.message).length,
+          carrierSizeBytes: decodeInputMode === 'file' && decodeFile ? decodeFile.size : undefined,
+        });
       } else {
         // PLAUSIBLE DENIABILITY: Never reveal if the document is encrypted
         setDecodeError('No hidden message found in this document. (If protected, verify your secret password).');
@@ -293,7 +322,7 @@ export const DocumentStudio: React.FC = () => {
             ) : (
               <div
                 onClick={() => fileInputRef.current?.click()}
-                className="border-2 border-dashed border-slate-700/80 hover:border-amber-500/60 rounded-xl p-8 text-center cursor-pointer bg-slate-950/60 transition-colors"
+                className="border-2 border-dashed border-slate-700/80 hover:border-amber-500/60 rounded-xl p-6 text-center cursor-pointer bg-slate-950/60 transition-colors"
               >
                 <input
                   ref={fileInputRef}
@@ -301,18 +330,36 @@ export const DocumentStudio: React.FC = () => {
                   accept=".pdf,.docx,.txt,.doc,.zip,.bin"
                   className="hidden"
                   onChange={(e) => {
-                    if (e.target.files?.[0]) setUploadDocFile(e.target.files[0]);
+                    if (e.target.files?.[0]) {
+                      setUploadDocFile(e.target.files[0]);
+                      setBinaryDocResult(null);
+                      setEncodeError(null);
+                    }
                   }}
                 />
-                <FileText className="w-8 h-8 text-amber-400 mx-auto mb-2" />
-                <p className="text-xs font-semibold text-slate-200">
-                  {uploadDocFile ? uploadDocFile.name : 'Upload PDF or Document File'}
-                </p>
-                <p className="text-[11px] text-slate-500 mt-1">
-                  {uploadDocFile
-                    ? `${(uploadDocFile.size / 1024).toFixed(1)} KB • Click to replace`
-                    : 'PDF, Word, or binary documents'}
-                </p>
+                {uploadDocFile ? (
+                  <FilePreview
+                    file={uploadDocFile}
+                    kind="document"
+                    accent="amber"
+                    heading="Carrier Document Preview"
+                    onReplace={() => fileInputRef.current?.click()}
+                    onClear={() => {
+                      setUploadDocFile(null);
+                      setBinaryDocResult(null);
+                    }}
+                  />
+                ) : (
+                  <>
+                    <FileText className="w-8 h-8 text-amber-400 mx-auto mb-2" />
+                    <p className="text-xs font-semibold text-slate-200">
+                      Upload PDF or Document File
+                    </p>
+                    <p className="text-[11px] text-slate-500 mt-1">
+                      PDF, Word, or binary documents
+                    </p>
+                  </>
+                )}
               </div>
             )}
           </div>
@@ -526,13 +573,34 @@ export const DocumentStudio: React.FC = () => {
                 type="file"
                 className="hidden"
                 onChange={(e) => {
-                  if (e.target.files?.[0]) setDecodeFile(e.target.files[0]);
+                  if (e.target.files?.[0]) {
+                    setDecodeFile(e.target.files[0]);
+                    setDecodedMessage(null);
+                    setDecodeError(null);
+                  }
                 }}
               />
-              <FileText className="w-7 h-7 text-amber-400 mx-auto mb-2" />
-              <p className="text-xs font-semibold text-slate-200">
-                {decodeFile ? decodeFile.name : 'Select or drop document file (PDF, TXT, etc.)'}
-              </p>
+              {decodeFile ? (
+                <FilePreview
+                  file={decodeFile}
+                  kind="document"
+                  accent="amber"
+                  heading="Stego Document Preview"
+                  onReplace={() => decodeFileInputRef.current?.click()}
+                  onClear={() => {
+                    setDecodeFile(null);
+                    setDecodedMessage(null);
+                    setDecodeError(null);
+                  }}
+                />
+              ) : (
+                <>
+                  <FileText className="w-7 h-7 text-amber-400 mx-auto mb-2" />
+                  <p className="text-xs font-semibold text-slate-200">
+                    Select or drop document file (PDF, TXT, etc.)
+                  </p>
+                </>
+              )}
             </div>
           )}
 

@@ -8,7 +8,7 @@
  * - Document Forensics: Invisible zero-width unicode character detection, PDF EOF trailer scanning
  */
 
-import { SteganalysisReport, MediaType, SteganalysisMetric } from '../types';
+import { SteganalysisReport, SteganalysisMetric, EntropyHeatmapData, EntropyHeatmapHotspot } from '../types';
 import { ZW_CHARS } from './documentSteganography';
 
 /**
@@ -78,6 +78,113 @@ export async function analyzeImage(
     lsbCtx.putImageData(lsbImgData, 0, 0);
   }
   const visualArtifactUrl = lsbCanvas.toDataURL('image/png');
+
+  // 2b. Spatial Block-wise LSB Pair Entropy Heatmap
+  const cols = Math.max(4, Math.min(32, Math.floor(width / 12) || 4));
+  const rows = Math.max(4, Math.min(32, Math.round(cols * (height / Math.max(1, width)))));
+  const blockWidth = width / cols;
+  const blockHeight = height / rows;
+  const heatmapValues: number[] = new Array(cols * rows).fill(0);
+  const hotspots: EntropyHeatmapHotspot[] = [];
+
+  let minEntropy = 1;
+  let maxEntropy = 0;
+  let entropySum = 0;
+  let highEntropyBlocks = 0;
+
+  for (let row = 0; row < rows; row++) {
+    const yStart = Math.floor(row * blockHeight);
+    const yEnd = Math.min(height, Math.floor((row + 1) * blockHeight));
+
+    for (let col = 0; col < cols; col++) {
+      const xStart = Math.floor(col * blockWidth);
+      const xEnd = Math.min(width, Math.floor((col + 1) * blockWidth));
+
+      // Count consecutive 2-bit LSB pairs (00, 01, 10, 11) and single-bit frequencies
+      const pairCounts = [0, 0, 0, 0];
+      let pairTotal = 0;
+      let blockOnes = 0;
+      let blockBits = 0;
+      let hasPrev = false;
+      let prevBit = 0;
+
+      for (let y = yStart; y < yEnd; y++) {
+        const rowOffset = y * width * 4;
+        for (let x = xStart; x < xEnd; x++) {
+          const idx = rowOffset + x * 4;
+          for (let c = 0; c < 3; c++) {
+            const bit = data[idx + c] & 1;
+            blockOnes += bit;
+            blockBits++;
+            if (hasPrev) {
+              pairCounts[(prevBit << 1) | bit]++;
+              pairTotal++;
+              hasPrev = false;
+            } else {
+              prevBit = bit;
+              hasPrev = true;
+            }
+          }
+        }
+      }
+
+      let normalizedEntropy = 0;
+      if (pairTotal > 0 && blockBits > 0) {
+        let pairH = 0;
+        for (let k = 0; k < 4; k++) {
+          if (pairCounts[k] > 0) {
+            const p = pairCounts[k] / pairTotal;
+            pairH -= p * Math.log2(p);
+          }
+        }
+        // Normalize 2-bit pair entropy (max 2.0) to [0..1]
+        const h2 = pairH / 2;
+
+        // Also compute 1-bit Shannon entropy in the block
+        const bp1 = blockOnes / blockBits;
+        const bp0 = 1 - bp1;
+        const h1 = -(bp0 > 0 ? bp0 * Math.log2(bp0) : 0) - (bp1 > 0 ? bp1 * Math.log2(bp1) : 0);
+
+        // Combine pair entropy (sensitive to patterns/flatness) & 1-bit entropy
+        normalizedEntropy = Math.min(1, Math.max(0, h2 * 0.7 + h1 * 0.3));
+      }
+
+      const cellIdx = row * cols + col;
+      heatmapValues[cellIdx] = normalizedEntropy;
+      entropySum += normalizedEntropy;
+      if (normalizedEntropy < minEntropy) minEntropy = normalizedEntropy;
+      if (normalizedEntropy > maxEntropy) maxEntropy = normalizedEntropy;
+      if (normalizedEntropy >= 0.92) {
+        highEntropyBlocks++;
+        hotspots.push({
+          col,
+          row,
+          x: xStart,
+          y: yStart,
+          width: Math.max(1, xEnd - xStart),
+          height: Math.max(1, yEnd - yStart),
+          entropy: normalizedEntropy,
+        });
+      }
+    }
+  }
+
+  hotspots.sort((a, b) => b.entropy - a.entropy);
+
+  const entropyHeatmap: EntropyHeatmapData = {
+    cols,
+    rows,
+    blockWidth,
+    blockHeight,
+    imageWidth: width,
+    imageHeight: height,
+    values: heatmapValues,
+    minEntropy: heatmapValues.length > 0 ? minEntropy : 0,
+    meanEntropy: heatmapValues.length > 0 ? entropySum / heatmapValues.length : 0,
+    maxEntropy: heatmapValues.length > 0 ? maxEntropy : 0,
+    highEntropyCoverage: heatmapValues.length > 0 ? (highEntropyBlocks / heatmapValues.length) * 100 : 0,
+    hotspots: hotspots.slice(0, 5),
+  };
 
   // Calculate Shannon entropy of LSB bits
   const p1 = totalBits > 0 ? onesCount / totalBits : 0.5;
@@ -219,6 +326,7 @@ export async function analyzeImage(
     metrics,
     findings,
     visualArtifactUrl,
+    entropyHeatmap,
   };
 }
 

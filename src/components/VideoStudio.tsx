@@ -18,6 +18,8 @@ import {
 import { encodeMessageInVideo, decodeMessageFromVideo } from '../utils/videoSteganography';
 import { analyzeVideo } from '../utils/steganalysis';
 import { SteganalysisReport } from '../types';
+import { FilePreview } from './FilePreview';
+import { addHistoryEntry } from '../utils/historyLog';
 
 export const VideoStudio: React.FC = () => {
   const [subTab, setSubTab] = useState<'encode' | 'decode' | 'steganalysis'>('encode');
@@ -142,6 +144,16 @@ export const VideoStudio: React.FC = () => {
         password: usePassword ? password : undefined,
       });
       setEncodedResult(result);
+      addHistoryEntry({
+        operation: 'encode',
+        mediaType: 'video',
+        fileName: videoFile.name,
+        method: 'Container Stream Atom',
+        isEncrypted: usePassword && !!password,
+        payloadBytes: new TextEncoder().encode(message).length,
+        carrierSizeBytes: result.stegoSize,
+        details: `Original ${(result.originalSize / (1024 * 1024)).toFixed(2)} MB`,
+      });
     } catch (err: unknown) {
       setEncodeError(err instanceof Error ? err.message : 'Encoding failed.');
     } finally {
@@ -166,6 +178,15 @@ export const VideoStudio: React.FC = () => {
         setDecodedMessage(result.message);
         setIsDecryptedWithPassword(result.isEncrypted);
         setDecodeError(null);
+        addHistoryEntry({
+          operation: 'decode',
+          mediaType: 'video',
+          fileName: decodeFile.name,
+          method: 'Container Stream Atom',
+          isEncrypted: result.isEncrypted,
+          payloadBytes: new TextEncoder().encode(result.message).length,
+          carrierSizeBytes: decodeFile.size,
+        });
       } else {
         // PLAUSIBLE DENIABILITY: Never reveal if the video is encrypted
         setDecodeError('No readable message found in this video file. (If protected, verify your secret password).');
@@ -296,11 +317,20 @@ export const VideoStudio: React.FC = () => {
               </p>
             </div>
 
-            {videoPreviewUrl && (
-              <div className="p-3 bg-slate-950 rounded-xl border border-slate-800 space-y-2">
-                <span className="text-[11px] text-slate-400 font-medium block">Video Player Preview:</span>
-                <video controls src={videoPreviewUrl} className="w-full max-h-48 rounded-lg bg-black" />
-              </div>
+            {videoFile && videoPreviewUrl && (
+              <FilePreview
+                file={videoFile}
+                src={videoPreviewUrl}
+                kind="video"
+                accent="violet"
+                heading="Carrier Video Preview"
+                onReplace={() => fileInputRef.current?.click()}
+                onClear={() => {
+                  setVideoFile(null);
+                  setVideoPreviewUrl(null);
+                  setEncodedResult(null);
+                }}
+              />
             )}
           </div>
 
@@ -453,11 +483,28 @@ export const VideoStudio: React.FC = () => {
                 }
               }}
             />
-            <Video className="w-7 h-7 text-violet-400 mx-auto mb-2" />
-            <p className="text-xs font-semibold text-slate-200">
-              {decodeFile ? decodeFile.name : 'Select or drop stego video file'}
-            </p>
-            <p className="text-[11px] text-slate-500 mt-0.5">MP4, WebM, AVI, MOV</p>
+            {decodeFile ? (
+              <FilePreview
+                file={decodeFile}
+                kind="video"
+                accent="violet"
+                heading="Stego Video Preview"
+                onReplace={() => decodeFileInputRef.current?.click()}
+                onClear={() => {
+                  setDecodeFile(null);
+                  setDecodedMessage(null);
+                  setDecodeError(null);
+                }}
+              />
+            ) : (
+              <>
+                <Video className="w-7 h-7 text-violet-400 mx-auto mb-2" />
+                <p className="text-xs font-semibold text-slate-200">
+                  Select or drop stego video file
+                </p>
+                <p className="text-[11px] text-slate-500 mt-0.5">MP4, WebM, AVI, MOV</p>
+              </>
+            )}
           </div>
 
           {/* Password Field */}
