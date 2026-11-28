@@ -4,7 +4,6 @@ import {
   Lock,
   Eye,
   EyeOff,
-  Upload,
   Download,
   KeyRound,
   Copy,

@@ -3,7 +3,7 @@
  * Multi-Media Steganography & Forensics Platform
  */
 
-import React, { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { AnimatePresence, MotionConfig, motion, useAnimationControls } from 'motion/react';
 import { Header, AppTab } from './components/Header';
 import { SidebarDrawer } from './components/SidebarDrawer';
@@ -18,9 +18,19 @@ import { HistoryLog } from './components/HistoryLog';
 import { SecurityGuide } from './components/SecurityGuide';
 import { Feedback } from './components/Feedback';
 import { CommandPalette } from './components/CommandPalette';
+import { LanguageBanner } from './components/LanguageBanner';
 import { MediaType } from './types';
 import { dispatchStudioAction, ShortcutItem, StudioActionType } from './utils/shortcuts';
 import { StudioTheme, getStoredTheme, applyTheme } from './utils/theme';
+import {
+  DetectedGeoInfo,
+  detectVisitorLocation,
+  dismissGeoBanner,
+  getSavedLanguageCode,
+  isGeoBannerDismissed,
+  saveLanguageCode,
+} from './utils/geoLocation';
+import { applyAppLanguage, stopObserver } from './utils/domTranslator';
 import {
   FileImage,
   Lock,
@@ -67,6 +77,67 @@ export default function App() {
       next === 'midnight' ? 'Theme: Midnight Blue (High Contrast)' : 'Theme: Slate Dark'
     );
   };
+
+  // IP Geolocation & Multi-Language Translation
+  const [geoInfo, setGeoInfo] = useState<DetectedGeoInfo | null>(null);
+  const [currentLanguage, setCurrentLanguage] = useState<string>(() => getSavedLanguageCode());
+  const [isTranslating, setIsTranslating] = useState<boolean>(false);
+  const [translationError, setTranslationError] = useState<string | null>(null);
+  const [bannerDismissed, setBannerDismissed] = useState<boolean>(() => isGeoBannerDismissed());
+
+  const handleSelectLanguage = (langCode: string) => {
+    const target = langCode || 'en';
+    setTranslationError(null);
+    setCurrentLanguage(target);
+    saveLanguageCode(target);
+    void applyAppLanguage(target, {
+      onStart: () => setIsTranslating(true),
+      onFinish: () => setIsTranslating(false),
+      onError: (msg) => {
+        setIsTranslating(false);
+        setTranslationError(msg);
+      },
+    });
+  };
+
+  const handleDismissBanner = () => {
+    dismissGeoBanner();
+    setBannerDismissed(true);
+  };
+
+  useEffect(() => {
+    let cancelled = false;
+    void detectVisitorLocation().then((info) => {
+      if (!cancelled && info) {
+        setGeoInfo(info);
+      }
+    });
+
+    const savedLang = getSavedLanguageCode();
+    let timerId: number | null = null;
+    if (savedLang && savedLang !== 'en') {
+      timerId = window.setTimeout(() => {
+        if (!cancelled) {
+          void applyAppLanguage(savedLang, {
+            onStart: () => setIsTranslating(true),
+            onFinish: () => setIsTranslating(false),
+            onError: (msg) => {
+              setIsTranslating(false);
+              setTranslationError(msg);
+            },
+          });
+        }
+      }, 80);
+    }
+
+    return () => {
+      cancelled = true;
+      if (timerId !== null) {
+        window.clearTimeout(timerId);
+      }
+      stopObserver();
+    };
+  }, []);
 
   // Global Keyboard Shortcut Manager & Command Palette
   const [paletteOpen, setPaletteOpen] = useState<boolean>(false);
@@ -357,6 +428,21 @@ export default function App() {
             setPaletteInitialTab('commands');
             setPaletteOpen(true);
           }}
+          currentLanguage={currentLanguage}
+          isTranslating={isTranslating}
+          onSelectLanguage={handleSelectLanguage}
+        />
+
+        {/* IP Geolocation Detection & Full-App Language Banner */}
+        <LanguageBanner
+          geoInfo={geoInfo}
+          currentLanguage={currentLanguage}
+          isTranslating={isTranslating}
+          translationError={translationError}
+          bannerDismissed={bannerDismissed}
+          onSelectLanguage={handleSelectLanguage}
+          onDismissBanner={handleDismissBanner}
+          onDismissError={() => setTranslationError(null)}
         />
 
         {/* Main Content Area with Smooth Transitions */}

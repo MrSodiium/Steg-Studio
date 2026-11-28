@@ -439,7 +439,6 @@ export async function analyzeAudio(file: File | ArrayBuffer, fileName: string): 
     const audioBuffer = await audioCtx.decodeAudioData(arrayBuffer.slice(0));
 
     const channels = audioBuffer.numberOfChannels;
-    const length = audioBuffer.length;
     const duration = audioBuffer.duration;
 
     // Sample first 100,000 points
@@ -599,7 +598,6 @@ export async function analyzeVideo(file: File | ArrayBuffer, fileName: string): 
 export async function analyzeDocument(input: string | File, fileName?: string): Promise<SteganalysisReport> {
   let text = '';
   let size = 0;
-  let isBinary = false;
   let rawBytes: Uint8Array | null = null;
 
   if (typeof input === 'string') {
@@ -614,7 +612,7 @@ export async function analyzeDocument(input: string | File, fileName?: string): 
     try {
       text = new TextDecoder('utf-8', { fatal: false }).decode(rawBytes);
     } catch {
-      isBinary = true;
+      text = '';
     }
   }
 

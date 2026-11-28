@@ -8,7 +8,6 @@ import {
   ScanEye,
   ShieldCheck,
   MessageSquare,
-  Sparkles,
   Lock,
   ChevronRight,
   Shield,

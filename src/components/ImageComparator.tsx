@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Eye, Layers, Sparkles, SlidersHorizontal, Activity } from 'lucide-react';
+import { Sparkles, SlidersHorizontal, Activity } from 'lucide-react';
 import { generateDifferenceHeatmap } from '../utils/steganography';
 
 interface ImageComparatorProps {

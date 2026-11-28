@@ -88,7 +88,7 @@ export async function encodeMessageInText(
  */
 export async function encodeMessageInBinaryDoc(
   file: File | ArrayBuffer,
-  fileName: string,
+  _fileName: string,
   secretMessage: string,
   options: { usePassword: boolean; password?: string }
 ): Promise<{ stegoBlob: Blob; downloadUrl: string; originalSize: number; stegoSize: number }> {

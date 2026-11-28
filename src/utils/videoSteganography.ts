@@ -17,7 +17,7 @@ const VIDEO_MAGIC = new Uint8Array([0x53, 0x54, 0x56, 0x44]); // 'STVD'
  */
 export async function encodeMessageInVideo(
   videoFile: File | ArrayBuffer,
-  fileName: string,
+  _fileName: string,
   message: string,
   options: { usePassword: boolean; password?: string }
 ): Promise<{ videoBlob: Blob; videoUrl: string; originalSize: number; stegoSize: number }> {

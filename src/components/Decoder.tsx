@@ -12,7 +12,6 @@ import {
   FileImage,
   RefreshCw,
   ShieldCheck,
-  FileText,
   Lock,
   Sparkles,
   Info,

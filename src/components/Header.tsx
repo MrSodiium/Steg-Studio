@@ -11,10 +11,13 @@ import {
   MessageSquare,
   Compass,
   History,
-  Command
+  Command,
+  Globe,
+  Loader2
 } from 'lucide-react';
 import { MediaType } from '../types';
 import { getHistoryLog, HISTORY_UPDATED_EVENT } from '../utils/historyLog';
+import { LANGUAGE_CATALOG } from '../utils/countryLanguageMap';
 
 export type AppTab = 'home' | 'studio' | 'steganalysis' | 'history' | 'security' | 'feedback';
 
@@ -25,6 +28,9 @@ interface HeaderProps {
   activeTab: AppTab;
   setActiveTab: (tab: AppTab) => void;
   onOpenCommandPalette?: () => void;
+  currentLanguage?: string;
+  isTranslating?: boolean;
+  onSelectLanguage?: (code: string) => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -34,6 +40,9 @@ export const Header: React.FC<HeaderProps> = ({
   activeTab,
   setActiveTab,
   onOpenCommandPalette,
+  currentLanguage = 'en',
+  isTranslating = false,
+  onSelectLanguage,
 }) => {
   const mediaIcons = {
     image: FileImage,
@@ -205,6 +214,37 @@ export const Header: React.FC<HeaderProps> = ({
             <MessageSquare className="w-3.5 h-3.5" />
             <span className="hidden md:inline">Feedback</span>
           </button>
+
+          {/* Global Language Selector */}
+          {onSelectLanguage && (
+            <div className="flex items-center gap-1 px-2 py-1 rounded-xl bg-slate-900 border border-slate-800 hover:border-slate-700 transition-colors shrink-0">
+              {isTranslating ? (
+                <Loader2 className="w-3.5 h-3.5 text-cyan-400 animate-spin shrink-0" />
+              ) : (
+                <Globe className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+              )}
+              <select
+                id="header-language-select"
+                aria-label="Interface language"
+                title="Switch interface language"
+                data-no-translate="true"
+                value={currentLanguage}
+                onChange={(e) => onSelectLanguage(e.target.value)}
+                className="bg-transparent text-xs font-medium text-slate-200 focus:outline-none cursor-pointer max-w-[115px] truncate"
+              >
+                {LANGUAGE_CATALOG.map((lang) => (
+                  <option
+                    key={lang.code}
+                    value={lang.code}
+                    data-no-translate="true"
+                    className="bg-slate-900 text-slate-100"
+                  >
+                    {lang.nativeName}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
           {/* Command Palette / Keyboard Shortcuts Trigger */}
           {onOpenCommandPalette && (
