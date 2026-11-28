@@ -8,7 +8,13 @@
  * - Document Forensics: Invisible zero-width unicode character detection, PDF EOF trailer scanning
  */
 
-import { SteganalysisReport, SteganalysisMetric, EntropyHeatmapData, EntropyHeatmapHotspot } from '../types';
+import {
+  SteganalysisReport,
+  SteganalysisMetric,
+  EntropyHeatmapData,
+  EntropyHeatmapHotspot,
+  EntropyRegionStats,
+} from '../types';
 import { ZW_CHARS } from './documentSteganography';
 
 /**
@@ -79,18 +85,20 @@ export async function analyzeImage(
   }
   const visualArtifactUrl = lsbCanvas.toDataURL('image/png');
 
-  // 2b. Spatial Block-wise LSB Pair Entropy Heatmap
+  // 2b. Spatial Block-wise LSB Pair Entropy Heatmap & Raw Region Statistics
   const cols = Math.max(4, Math.min(32, Math.floor(width / 12) || 4));
   const rows = Math.max(4, Math.min(32, Math.round(cols * (height / Math.max(1, width)))));
   const blockWidth = width / cols;
   const blockHeight = height / rows;
   const heatmapValues: number[] = new Array(cols * rows).fill(0);
+  const blocks: EntropyRegionStats[] = new Array(cols * rows);
   const hotspots: EntropyHeatmapHotspot[] = [];
 
   let minEntropy = 1;
   let maxEntropy = 0;
   let entropySum = 0;
   let highEntropyBlocks = 0;
+  const localHist = new Uint32Array(256);
 
   for (let row = 0; row < rows; row++) {
     const yStart = Math.floor(row * blockHeight);
@@ -99,23 +107,62 @@ export async function analyzeImage(
     for (let col = 0; col < cols; col++) {
       const xStart = Math.floor(col * blockWidth);
       const xEnd = Math.min(width, Math.floor((col + 1) * blockWidth));
+      const regionWidth = Math.max(1, xEnd - xStart);
+      const regionHeight = Math.max(1, yEnd - yStart);
 
-      // Count consecutive 2-bit LSB pairs (00, 01, 10, 11) and single-bit frequencies
-      const pairCounts = [0, 0, 0, 0];
+      localHist.fill(0);
+
+      // Count consecutive 2-bit LSB pairs (00, 01, 10, 11), single-bit frequencies, and RGB stats
+      const pairCounts: [number, number, number, number] = [0, 0, 0, 0];
       let pairTotal = 0;
       let blockOnes = 0;
       let blockBits = 0;
+      let transitions = 0;
       let hasPrev = false;
       let prevBit = 0;
+      let hasLastRawBit = false;
+      let lastRawBit = 0;
+
+      let sumR = 0;
+      let sumG = 0;
+      let sumB = 0;
+      let sumSqR = 0;
+      let sumSqG = 0;
+      let sumSqB = 0;
+      let pixelCount = 0;
 
       for (let y = yStart; y < yEnd; y++) {
         const rowOffset = y * width * 4;
         for (let x = xStart; x < xEnd; x++) {
           const idx = rowOffset + x * 4;
+          const r = data[idx];
+          const g = data[idx + 1];
+          const b = data[idx + 2];
+
+          sumR += r;
+          sumG += g;
+          sumB += b;
+          sumSqR += r * r;
+          sumSqG += g * g;
+          sumSqB += b * b;
+          pixelCount++;
+
+          localHist[r]++;
+          localHist[g]++;
+          localHist[b]++;
+
           for (let c = 0; c < 3; c++) {
             const bit = data[idx + c] & 1;
             blockOnes += bit;
             blockBits++;
+
+            if (hasLastRawBit) {
+              if (bit !== lastRawBit) transitions++;
+            } else {
+              hasLastRawBit = true;
+            }
+            lastRawBit = bit;
+
             if (hasPrev) {
               pairCounts[(prevBit << 1) | bit]++;
               pairTotal++;
@@ -129,28 +176,73 @@ export async function analyzeImage(
       }
 
       let normalizedEntropy = 0;
+      let shannonH1 = 0;
+      let pairEntropyH2 = 0;
+      const lsbOnesRatio = blockBits > 0 ? blockOnes / blockBits : 0.5;
+      const lsbTransitionRate = blockBits > 1 ? transitions / (blockBits - 1) : 0;
+
       if (pairTotal > 0 && blockBits > 0) {
-        let pairH = 0;
         for (let k = 0; k < 4; k++) {
           if (pairCounts[k] > 0) {
             const p = pairCounts[k] / pairTotal;
-            pairH -= p * Math.log2(p);
+            pairEntropyH2 -= p * Math.log2(p);
           }
         }
         // Normalize 2-bit pair entropy (max 2.0) to [0..1]
-        const h2 = pairH / 2;
+        const h2 = pairEntropyH2 / 2;
 
         // Also compute 1-bit Shannon entropy in the block
-        const bp1 = blockOnes / blockBits;
+        const bp1 = lsbOnesRatio;
         const bp0 = 1 - bp1;
-        const h1 = -(bp0 > 0 ? bp0 * Math.log2(bp0) : 0) - (bp1 > 0 ? bp1 * Math.log2(bp1) : 0);
+        shannonH1 = -(bp0 > 0 ? bp0 * Math.log2(bp0) : 0) - (bp1 > 0 ? bp1 * Math.log2(bp1) : 0);
 
         // Combine pair entropy (sensitive to patterns/flatness) & 1-bit entropy
-        normalizedEntropy = Math.min(1, Math.max(0, h2 * 0.7 + h1 * 0.3));
+        normalizedEntropy = Math.min(1, Math.max(0, h2 * 0.7 + shannonH1 * 0.3));
       }
+
+      // Local Chi-Square Pair Variance (PoV across combined RGB samples in block)
+      let localChi = 0;
+      let localPairs = 0;
+      for (let k = 0; k < 256; k += 2) {
+        const obsEven = localHist[k];
+        const obsOdd = localHist[k + 1];
+        const expected = (obsEven + obsOdd) / 2;
+        if (expected >= 2) {
+          localChi += Math.pow(obsEven - expected, 2) / expected;
+          localPairs++;
+        }
+      }
+      const chiSquare = localPairs > 0 ? localChi / localPairs : 0;
+
+      const safePixels = Math.max(1, pixelCount);
+      const meanR = sumR / safePixels;
+      const meanG = sumG / safePixels;
+      const meanB = sumB / safePixels;
+      const stdR = Math.sqrt(Math.max(0, sumSqR / safePixels - meanR * meanR));
+      const stdG = Math.sqrt(Math.max(0, sumSqG / safePixels - meanG * meanG));
+      const stdB = Math.sqrt(Math.max(0, sumSqB / safePixels - meanB * meanB));
 
       const cellIdx = row * cols + col;
       heatmapValues[cellIdx] = normalizedEntropy;
+      blocks[cellIdx] = {
+        col,
+        row,
+        x: xStart,
+        y: yStart,
+        width: regionWidth,
+        height: regionHeight,
+        pixelCount,
+        entropy: normalizedEntropy,
+        shannonH1,
+        pairEntropyH2,
+        lsbOnesRatio,
+        lsbTransitionRate,
+        chiSquare,
+        meanRGB: [meanR, meanG, meanB],
+        stdDevRGB: [stdR, stdG, stdB],
+        pairCounts,
+      };
+
       entropySum += normalizedEntropy;
       if (normalizedEntropy < minEntropy) minEntropy = normalizedEntropy;
       if (normalizedEntropy > maxEntropy) maxEntropy = normalizedEntropy;
@@ -161,8 +253,8 @@ export async function analyzeImage(
           row,
           x: xStart,
           y: yStart,
-          width: Math.max(1, xEnd - xStart),
-          height: Math.max(1, yEnd - yStart),
+          width: regionWidth,
+          height: regionHeight,
           entropy: normalizedEntropy,
         });
       }
@@ -179,6 +271,7 @@ export async function analyzeImage(
     imageWidth: width,
     imageHeight: height,
     values: heatmapValues,
+    blocks,
     minEntropy: heatmapValues.length > 0 ? minEntropy : 0,
     meanEntropy: heatmapValues.length > 0 ? entropySum / heatmapValues.length : 0,
     maxEntropy: heatmapValues.length > 0 ? maxEntropy : 0,

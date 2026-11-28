@@ -1,22 +1,51 @@
 import React from 'react';
-import { ShieldCheck, KeyRound, Lock, Eye, AlertTriangle, Layers, CheckCircle2, HelpCircle } from 'lucide-react';
+import {
+  ShieldCheck,
+  KeyRound,
+  Lock,
+  Eye,
+  AlertTriangle,
+  Layers,
+  CheckCircle2,
+  HelpCircle,
+  BookOpen,
+} from 'lucide-react';
+import { StegoDictionary } from './StegoDictionary';
 
 export const SecurityGuide: React.FC = () => {
+  const scrollToDictionary = () => {
+    const el = document.getElementById('stego-dictionary');
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  };
+
   return (
-    <div className="max-w-4xl mx-auto space-y-8 py-4">
+    <div className="max-w-6xl mx-auto space-y-8 py-4">
       {/* Hero Section */}
       <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 sm:p-8 shadow-xl relative overflow-hidden">
-        <div className="relative z-10 space-y-3">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-xs font-semibold">
-            <ShieldCheck className="w-4 h-4" />
-            Zero-Knowledge Cryptographic Steganography
+        <div className="relative z-10 flex flex-col lg:flex-row lg:items-end justify-between gap-6">
+          <div className="space-y-3">
+            <div className="flex items-center gap-2 text-emerald-400 text-xs font-semibold">
+              <ShieldCheck className="w-4 h-4" />
+              <span>Zero-Knowledge Cryptographic Steganography</span>
+            </div>
+            <h2 className="text-xl sm:text-2xl font-bold text-white tracking-tight text-balance">
+              How Password Protection Works Without Storing the Password
+            </h2>
+            <p className="text-sm text-slate-300 leading-relaxed max-w-2xl">
+              You specifically asked: <em>"don't hide the password in the image"</em>. Here is how modern cryptographic steganography achieves impenetrable security without ever writing your password or password hash into the carrier file.
+            </p>
           </div>
-          <h2 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
-            How Password Protection Works Without Storing the Password
-          </h2>
-          <p className="text-sm text-slate-300 leading-relaxed max-w-2xl">
-            You specifically asked: <em>"don't hide the password in the image"</em>. Here is how modern cryptographic steganography achieves impenetrable security without ever writing your password or password hash into the carrier file.
-          </p>
+
+          <button
+            type="button"
+            onClick={scrollToDictionary}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-700 text-xs font-semibold text-cyan-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer self-start lg:self-auto"
+          >
+            <BookOpen className="w-4 h-4" />
+            <span>Open Stego-Dictionary</span>
+          </button>
         </div>
       </div>
 
@@ -126,6 +155,9 @@ export const SecurityGuide: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* Interactive Stego-Dictionary Reference */}
+      <StegoDictionary />
     </div>
   );
 };

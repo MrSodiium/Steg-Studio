@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none">
+  <defs>
+    <linearGradient id="lockBg" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0f172a"/>
+      <stop offset="100%" stop-color="#020617"/>
+    </linearGradient>
+    <linearGradient id="lockBody" x1="16" y1="26" x2="48" y2="54" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#10b981"/>
+      <stop offset="100%" stop-color="#0d9488"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#lockBg)" stroke="#1e293b" stroke-width="2"/>
+  <!-- Padlock shackle -->
+  <path d="M22 28V21C22 15.477 26.477 11 32 11C37.523 11 42 15.477 42 21V28" stroke="#34d399" stroke-width="4.5" stroke-linecap="round"/>
+  <!-- Padlock body -->
+  <rect x="16" y="27" width="32" height="24" rx="6" fill="url(#lockBody)"/>
+  <!-- Pixelated keyhole & embedded LSB dots -->
+  <rect x="29" y="33" width="6" height="6" rx="1.5" fill="#020617"/>
+  <rect x="30.5" y="39" width="3" height="6" rx="1" fill="#020617"/>
+  <rect x="20" y="31" width="3.5" height="3.5" rx="0.8" fill="#a7f3d0" fill-opacity="0.7"/>
+  <rect x="40.5" y="43" width="3.5" height="3.5" rx="0.8" fill="#a7f3d0" fill-opacity="0.7"/>
+</svg>

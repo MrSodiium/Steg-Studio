@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none">
+  <defs>
+    <linearGradient id="monoBg" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0f172a"/>
+      <stop offset="100%" stop-color="#020617"/>
+    </linearGradient>
+    <linearGradient id="monoTop" x1="14" y1="12" x2="48" y2="34" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#34d399"/>
+      <stop offset="100%" stop-color="#10b981"/>
+    </linearGradient>
+    <linearGradient id="monoBot" x1="16" y1="30" x2="50" y2="52" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#06b6d4"/>
+      <stop offset="100%" stop-color="#0284c7"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#monoBg)" stroke="#1e293b" stroke-width="2"/>
+  <!-- Upper S ribbon -->
+  <path d="M46 16H24C19.582 16 16 19.582 16 24C16 28.418 19.582 32 24 32H36" stroke="url(#monoTop)" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Lower S ribbon -->
+  <path d="M18 48H40C44.418 48 48 44.418 48 40C48 35.582 44.418 32 40 32H28" stroke="url(#monoBot)" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Concealed center LSB pixel bit -->
+  <rect x="29" y="29" width="6" height="6" rx="1.5" fill="#f8fafc"/>
+</svg>

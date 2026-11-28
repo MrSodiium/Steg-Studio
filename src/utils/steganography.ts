@@ -9,10 +9,61 @@
  * - Visual difference heatmap generation
  */
 
-import { encryptWithPassword, decryptWithPassword } from './crypto';
-import { StegoOptions, EncodeResult, DecodeResult } from '../types';
+import { encryptWithPassword, decryptWithPassword, computeSha256Hex } from './crypto';
+import { StegoOptions, EncodeResult, DecodeResult, NoiseInjectionStrength } from '../types';
 
 export const MAGIC_HEADER = new Uint8Array([0x53, 0x54, 0x45, 0x47]); // 'STEG'
+
+export const NOISE_SIGMA_MAP: Record<NoiseInjectionStrength, number> = {
+  subtle: 0.85,
+  balanced: 1.35,
+  camouflage: 2.0,
+};
+
+function sampleStandardNormal(): number {
+  let u1 = 0;
+  let u2 = 0;
+  while (u1 <= 1e-12) u1 = Math.random();
+  u2 = Math.random();
+  return Math.sqrt(-2.0 * Math.log(u1)) * Math.cos(2.0 * Math.PI * u2);
+}
+
+/**
+ * Applies subtle post-encoding Gaussian noise across RGB channels.
+ * - Channels carrying embedded payload bits receive LSB-preserving upper-bit Gaussian dithering
+ *   so 100% of hidden bits decode losslessly.
+ * - Unused carrier channels receive zero-mean Gaussian sensor noise to camouflage payload boundaries
+ *   against spatial entropy and histogram steganalysis.
+ */
+function applyPostEncodingGaussianNoise(
+  pixelData: Uint8ClampedArray,
+  embeddedEndIdx: number,
+  bitsPerChannel: 1 | 2,
+  sigma: number
+): void {
+  const step = bitsPerChannel === 1 ? 2 : 4;
+  const preserveMask = bitsPerChannel === 1 ? 0xfe : 0xfc;
+  const lsbMask = step - 1;
+  const maxBase = 256 - step;
+
+  for (let i = 0; i < pixelData.length; i += 4) {
+    for (let c = 0; c < 3; c++) {
+      const idx = i + c;
+      const noise = sampleStandardNormal() * sigma;
+
+      if (idx < embeddedEndIdx) {
+        const embeddedBits = pixelData[idx] & lsbMask;
+        const steppedDelta = Math.round(noise / step) * step;
+        const base = (pixelData[idx] & preserveMask) + steppedDelta;
+        const clampedBase = base < 0 ? 0 : base > maxBase ? maxBase : base;
+        pixelData[idx] = clampedBase | embeddedBits;
+      } else {
+        const nextVal = Math.round(pixelData[idx] + noise);
+        pixelData[idx] = nextVal < 0 ? 0 : nextVal > 255 ? 255 : nextVal;
+      }
+    }
+  }
+}
 
 /**
  * Calculates max payload capacity in bytes for an image resolution.
@@ -161,7 +212,17 @@ export async function encodeMessageInImage(
   await yieldFrame();
 
   // Embed packet into RGB channels
-  embedPacketIntoPixels(stegoImageData.data, packet, options.bitsPerChannel);
+  const embeddedEndIdx = embedPacketIntoPixels(stegoImageData.data, packet, options.bitsPerChannel);
+
+  const noiseEnabled = !!options.noiseInjection;
+  const noiseStrength: NoiseInjectionStrength = options.noiseStrength ?? 'balanced';
+  const noiseSigma = noiseEnabled ? NOISE_SIGMA_MAP[noiseStrength] : undefined;
+
+  if (noiseEnabled && noiseSigma !== undefined) {
+    report(66, `Injecting subtle Gaussian noise (σ = ${noiseSigma.toFixed(2)})...`);
+    await yieldFrame();
+    applyPostEncodingGaussianNoise(stegoImageData.data, embeddedEndIdx, options.bitsPerChannel, noiseSigma);
+  }
 
   report(74, 'Writing modulated pixel matrix...');
   await yieldFrame();
@@ -172,10 +233,11 @@ export async function encodeMessageInImage(
   report(84, 'Calculating PSNR & MSE quality metrics...');
   await yieldFrame();
 
-  // Calculate PSNR & MSE
+  // Calculate PSNR & MSE & LSB Entropy
   const { psnr, mse } = calculateQualityMetrics(originalImageData, stegoImageData);
+  const { lsbEntropyBits, pairEntropyBits } = computeLsbEntropyStats(stegoImageData.data);
 
-  report(94, 'Packaging lossless PNG carrier...');
+  report(94, 'Packaging lossless PNG & SHA-256 digest...');
   await yieldFrame();
 
   // Generate output URLs & Blobs
@@ -188,6 +250,11 @@ export async function encodeMessageInImage(
       else reject(new Error('Failed to create PNG blob from canvas'));
     }, 'image/png');
   });
+
+  const [originalSha256, processedSha256] = await Promise.all([
+    options.originalSha256 ? Promise.resolve(options.originalSha256) : computeSha256Hex(originalDataUrl),
+    computeSha256Hex(stegoBlob),
+  ]);
 
   report(100, 'Encoding complete');
 
@@ -205,26 +272,33 @@ export async function encodeMessageInImage(
     bitsPerChannel: options.bitsPerChannel,
     isEncrypted,
     originalDataUrl,
+    noiseInjectionApplied: noiseEnabled,
+    noiseSigma,
+    originalSha256,
+    processedSha256,
+    lsbEntropyBits,
+    pairEntropyBits,
   };
 }
 
 /**
- * Injects byte array into pixel buffer LSBs.
+ * Injects byte array into pixel buffer LSBs and returns the exclusive channel index boundary.
  */
 function embedPacketIntoPixels(
   pixelData: Uint8ClampedArray,
   packet: Uint8Array,
   bitsPerChannel: 1 | 2
-): void {
+): number {
   let packetByteIdx = 0;
   let packetBitIdx = 0; // bit index within current packet byte (0..7, MSB first)
   const totalPacketBits = packet.length * 8;
+  let embeddedEndIdx = 0;
 
   for (let i = 0; i < pixelData.length; i += 4) {
     // Process R, G, B channels
     for (let c = 0; c < 3; c++) {
       if (packetByteIdx * 8 + packetBitIdx >= totalPacketBits) {
-        return; // all bits embedded
+        return embeddedEndIdx; // all bits embedded
       }
 
       const channelIdx = i + c;
@@ -261,8 +335,12 @@ function embedPacketIntoPixels(
         const twoBits = (bit1 << 1) | bit2;
         pixelData[channelIdx] = (pixelData[channelIdx] & 0xfc) | (twoBits & 3);
       }
+
+      embeddedEndIdx = channelIdx + 1;
     }
   }
+
+  return embeddedEndIdx;
 }
 
 /**
@@ -426,6 +504,9 @@ export async function decodeMessageFromImage(
   const fullPacketBytes = extractRawBytes(pixelData, headerTotalBytes + payloadLength, bitsPerChannel);
   const payloadBytes = fullPacketBytes.slice(headerTotalBytes, headerTotalBytes + payloadLength);
 
+  // Compute carrier LSB entropy for audit logging
+  const { lsbEntropyBits, pairEntropyBits } = computeLsbEntropyStats(pixelData);
+
   if (isEncrypted) {
     // Zero-leakage plausible deniability:
     // If the password is not provided or is invalid, do NOT disclose that the media is encrypted.
@@ -449,6 +530,8 @@ export async function decodeMessageFromImage(
         bitsPerChannel,
         payloadLength,
         success: true,
+        lsbEntropyBits,
+        pairEntropyBits,
       };
     } catch {
       // Intentionally suppress specific crypto error to prevent oracle or detection.
@@ -471,8 +554,62 @@ export async function decodeMessageFromImage(
       bitsPerChannel,
       payloadLength,
       success: true,
+      lsbEntropyBits,
+      pairEntropyBits,
     };
   }
+}
+
+/**
+ * Computes bit-plane 0 Shannon entropy H1 (0..1 bits/bit) and consecutive 2-bit pair entropy H2 (0..2 bits/pair).
+ */
+export function computeLsbEntropyStats(pixelData: Uint8ClampedArray): {
+  lsbEntropyBits: number;
+  pairEntropyBits: number;
+} {
+  let ones = 0;
+  let totalBits = 0;
+  const pairs = [0, 0, 0, 0];
+  let pairCount = 0;
+  let hasPrev = false;
+  let prevBit = 0;
+
+  for (let i = 0; i < pixelData.length; i += 4) {
+    for (let c = 0; c < 3; c++) {
+      const bit = pixelData[i + c] & 1;
+      ones += bit;
+      totalBits++;
+      if (!hasPrev) {
+        prevBit = bit;
+        hasPrev = true;
+      } else {
+        pairs[(prevBit << 1) | bit]++;
+        pairCount++;
+        hasPrev = false;
+      }
+    }
+  }
+
+  let h1 = 0;
+  if (totalBits > 0) {
+    const p1 = ones / totalBits;
+    const p0 = 1 - p1;
+    if (p1 > 0) h1 -= p1 * Math.log2(p1);
+    if (p0 > 0) h1 -= p0 * Math.log2(p0);
+  }
+
+  let h2 = 0;
+  if (pairCount > 0) {
+    for (let k = 0; k < 4; k++) {
+      const pk = pairs[k] / pairCount;
+      if (pk > 0) h2 -= pk * Math.log2(pk);
+    }
+  }
+
+  return {
+    lsbEntropyBits: Number(h1.toFixed(4)),
+    pairEntropyBits: Number(h2.toFixed(4)),
+  };
 }
 
 /**

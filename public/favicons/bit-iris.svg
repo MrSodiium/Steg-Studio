@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none">
+  <defs>
+    <linearGradient id="irisBg" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0f172a"/>
+      <stop offset="100%" stop-color="#020617"/>
+    </linearGradient>
+    <linearGradient id="irisGrad" x1="11" y1="20" x2="53" y2="44" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#10b981"/>
+      <stop offset="100%" stop-color="#06b6d4"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#irisBg)" stroke="#1e293b" stroke-width="2.5"/>
+  <!-- Corner L-shaped LSB framing bits -->
+  <path d="M13 18V13H18" stroke="#10b981" stroke-width="3" stroke-linecap="square"/>
+  <path d="M46 13H51V18" stroke="#06b6d4" stroke-width="3" stroke-linecap="square"/>
+  <path d="M13 46V51H18" stroke="#10b981" stroke-width="3" stroke-linecap="square"/>
+  <path d="M46 51H51V46" stroke="#06b6d4" stroke-width="3" stroke-linecap="square"/>
+  <!-- Forensic eye silhouette -->
+  <path d="M11 32C16.8 22.2 24 18 32 18C40 18 47.2 22.2 53 32C47.2 41.8 40 46 32 46C24 46 16.8 41.8 11 32Z" stroke="url(#irisGrad)" stroke-width="3.75" stroke-linejoin="round"/>
+  <!-- Circular iris with stepped dark pixel core -->
+  <circle cx="32" cy="32" r="10.5" fill="url(#irisGrad)"/>
+  <path d="M26.5 26.5H32V31.5H37.5V37.5H26.5V26.5Z" fill="#020617"/>
+</svg>

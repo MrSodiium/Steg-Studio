@@ -10,7 +10,8 @@ import {
   ShieldCheck,
   MessageSquare,
   Compass,
-  History
+  History,
+  Command
 } from 'lucide-react';
 import { MediaType } from '../types';
 import { getHistoryLog, HISTORY_UPDATED_EVENT } from '../utils/historyLog';
@@ -23,6 +24,7 @@ interface HeaderProps {
   onSelectMediaType: (type: MediaType) => void;
   activeTab: AppTab;
   setActiveTab: (tab: AppTab) => void;
+  onOpenCommandPalette?: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -31,6 +33,7 @@ export const Header: React.FC<HeaderProps> = ({
   onSelectMediaType,
   activeTab,
   setActiveTab,
+  onOpenCommandPalette,
 }) => {
   const mediaIcons = {
     image: FileImage,
@@ -202,6 +205,21 @@ export const Header: React.FC<HeaderProps> = ({
             <MessageSquare className="w-3.5 h-3.5" />
             <span className="hidden md:inline">Feedback</span>
           </button>
+
+          {/* Command Palette / Keyboard Shortcuts Trigger */}
+          {onOpenCommandPalette && (
+            <button
+              id="header-command-palette-btn"
+              type="button"
+              onClick={onOpenCommandPalette}
+              title="Open navigation & action shortcuts (Ctrl+K)"
+              aria-label="Open keyboard shortcut command palette (Ctrl+K)"
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 hover:border-slate-700 text-xs font-medium text-slate-300 hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Command className="w-3.5 h-3.5 text-cyan-400" />
+              <kbd className="font-mono text-[10px] text-slate-400">Ctrl+K</kbd>
+            </button>
+          )}
         </div>
       </div>
     </header>

@@ -1,8 +1,167 @@
 @import "tailwindcss";
 
+:root,
+[data-theme="slate"] {
+  color-scheme: dark;
+
+  /* Core Surface & Text CSS Variables */
+  --steg-bg-canvas: #020617;
+  --steg-bg-surface: #0f172a;
+  --steg-bg-elevated: #1e293b;
+  --steg-border-subtle: #1e293b;
+  --steg-border-strong: #334155;
+  --steg-border-muted: #475569;
+
+  --steg-text-highlight: #f8fafc;
+  --steg-text-primary: #f1f5f9;
+  --steg-text-secondary: #e2e8f0;
+  --steg-text-body: #cbd5e1;
+  --steg-text-muted: #94a3b8;
+  --steg-text-dim: #64748b;
+
+  /* Semantic Accent CSS Variables */
+  --steg-emerald-300: #6ee7b7;
+  --steg-emerald-400: #34d399;
+  --steg-emerald-500: #10b981;
+  --steg-emerald-600: #059669;
+  --steg-emerald-700: #047857;
+  --steg-emerald-950: #022c22;
+
+  --steg-cyan-200: #a5f3fc;
+  --steg-cyan-300: #67e8f9;
+  --steg-cyan-400: #22d3ee;
+  --steg-cyan-500: #06b6d4;
+  --steg-cyan-600: #0891b2;
+  --steg-cyan-950: #083344;
+
+  --steg-amber-200: #fde68a;
+  --steg-amber-300: #fcd34d;
+  --steg-amber-400: #fbbf24;
+  --steg-amber-500: #f59e0b;
+  --steg-amber-800: #92400e;
+  --steg-amber-950: #451a03;
+
+  --steg-rose-300: #fda4af;
+  --steg-rose-400: #fb7185;
+  --steg-rose-500: #f43f5e;
+  --steg-rose-700: #be123c;
+  --steg-rose-800: #9f1239;
+  --steg-rose-950: #4c0519;
+
+  --steg-grid-line: #1e293b;
+  --steg-canvas-text: #94a3b8;
+}
+
+[data-theme="midnight"] {
+  color-scheme: dark;
+
+  /* Midnight Blue High-Contrast Palette */
+  --steg-bg-canvas: #03081a;
+  --steg-bg-surface: #07122e;
+  --steg-bg-elevated: #132a63;
+  --steg-border-subtle: #132a63;
+  --steg-border-strong: #3258a8;
+  --steg-border-muted: #527bd1;
+
+  --steg-text-highlight: #ffffff;
+  --steg-text-primary: #ffffff;
+  --steg-text-secondary: #edf4ff;
+  --steg-text-body: #dce9ff;
+  --steg-text-muted: #b6cef7;
+  --steg-text-dim: #92b2eb;
+
+  /* High-Contrast Phosphor & Electric Accents */
+  --steg-emerald-300: #93ffd6;
+  --steg-emerald-400: #42f5b3;
+  --steg-emerald-500: #16e09a;
+  --steg-emerald-600: #0ec484;
+  --steg-emerald-700: #0a9e6b;
+  --steg-emerald-950: #02241c;
+
+  --steg-cyan-200: #b8f6ff;
+  --steg-cyan-300: #85f0ff;
+  --steg-cyan-400: #3ee4ff;
+  --steg-cyan-500: #0cd0f7;
+  --steg-cyan-600: #06a7cc;
+  --steg-cyan-950: #031f33;
+
+  --steg-amber-200: #fff0a8;
+  --steg-amber-300: #ffe169;
+  --steg-amber-400: #ffd029;
+  --steg-amber-500: #ffbc0a;
+  --steg-amber-800: #b37400;
+  --steg-amber-950: #2b1800;
+
+  --steg-rose-300: #ffc2cc;
+  --steg-rose-400: #ff8095;
+  --steg-rose-500: #ff526f;
+  --steg-rose-700: #e0244a;
+  --steg-rose-800: #b81438;
+  --steg-rose-950: #360414;
+
+  --steg-grid-line: #1b3670;
+  --steg-canvas-text: #b6cef7;
+}
+
 @theme {
   --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  /* Theme-aware Tailwind v4 color tokens driven by CSS variables */
+  --color-slate-50: var(--steg-text-highlight);
+  --color-slate-100: var(--steg-text-primary);
+  --color-slate-200: var(--steg-text-secondary);
+  --color-slate-300: var(--steg-text-body);
+  --color-slate-400: var(--steg-text-muted);
+  --color-slate-500: var(--steg-text-dim);
+  --color-slate-600: var(--steg-border-muted);
+  --color-slate-700: var(--steg-border-strong);
+  --color-slate-800: var(--steg-border-subtle);
+  --color-slate-900: var(--steg-bg-surface);
+  --color-slate-950: var(--steg-bg-canvas);
+
+  --color-emerald-300: var(--steg-emerald-300);
+  --color-emerald-400: var(--steg-emerald-400);
+  --color-emerald-500: var(--steg-emerald-500);
+  --color-emerald-600: var(--steg-emerald-600);
+  --color-emerald-700: var(--steg-emerald-700);
+  --color-emerald-950: var(--steg-emerald-950);
+
+  --color-cyan-200: var(--steg-cyan-200);
+  --color-cyan-300: var(--steg-cyan-300);
+  --color-cyan-400: var(--steg-cyan-400);
+  --color-cyan-500: var(--steg-cyan-500);
+  --color-cyan-600: var(--steg-cyan-600);
+  --color-cyan-950: var(--steg-cyan-950);
+
+  --color-amber-200: var(--steg-amber-200);
+  --color-amber-300: var(--steg-amber-300);
+  --color-amber-400: var(--steg-amber-400);
+  --color-amber-500: var(--steg-amber-500);
+  --color-amber-800: var(--steg-amber-800);
+  --color-amber-950: var(--steg-amber-950);
+
+  --color-rose-300: var(--steg-rose-300);
+  --color-rose-400: var(--steg-rose-400);
+  --color-rose-500: var(--steg-rose-500);
+  --color-rose-700: var(--steg-rose-700);
+  --color-rose-800: var(--steg-rose-800);
+  --color-rose-950: var(--steg-rose-950);
+}
+
+html,
+body {
+  background-color: var(--steg-bg-canvas);
+  color: var(--steg-text-primary);
+  transition: background-color 200ms cubic-bezier(0.16, 1, 0.3, 1), color 200ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+html.theme-transitioning *,
+html.theme-transitioning *::before,
+html.theme-transitioning *::after {
+  transition-property: background-color, border-color, color, fill, stroke, opacity !important;
+  transition-duration: 200ms !important;
+  transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1) !important;
 }
 
 @keyframes fadeIn {
@@ -34,6 +193,13 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  html,
+  body,
+  html.theme-transitioning *,
+  html.theme-transitioning *::before,
+  html.theme-transitioning *::after {
+    transition: none !important;
+  }
   .animate-fadeIn,
   .animate-slideRight {
     animation: none;

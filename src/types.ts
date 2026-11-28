@@ -5,10 +5,15 @@
 
 export type MediaType = 'image' | 'video' | 'audio' | 'document';
 
+export type NoiseInjectionStrength = 'subtle' | 'balanced' | 'camouflage';
+
 export interface StegoOptions {
   bitsPerChannel: 1 | 2; // 1 = ultra stealth (1 bit LSB), 2 = high capacity
   usePassword: boolean;
   password?: string;
+  noiseInjection?: boolean;
+  noiseStrength?: NoiseInjectionStrength;
+  originalSha256?: string;
 }
 
 export interface StegoMetadata {
@@ -32,6 +37,12 @@ export interface EncodeResult {
   bitsPerChannel: 1 | 2;
   isEncrypted: boolean;
   originalDataUrl: string;
+  noiseInjectionApplied?: boolean;
+  noiseSigma?: number;
+  originalSha256?: string;
+  processedSha256?: string;
+  lsbEntropyBits?: number;
+  pairEntropyBits?: number;
 }
 
 export interface DecodeResult {
@@ -41,6 +52,8 @@ export interface DecodeResult {
   payloadLength: number;
   success: boolean;
   error?: string;
+  lsbEntropyBits?: number;
+  pairEntropyBits?: number;
 }
 
 export interface SamplePreset {
@@ -100,6 +113,25 @@ export interface EntropyHeatmapHotspot {
   entropy: number;
 }
 
+export interface EntropyRegionStats {
+  col: number;
+  row: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  pixelCount: number;
+  entropy: number;
+  shannonH1: number;
+  pairEntropyH2: number;
+  lsbOnesRatio: number;
+  lsbTransitionRate: number;
+  chiSquare: number;
+  meanRGB: [number, number, number];
+  stdDevRGB: [number, number, number];
+  pairCounts: [number, number, number, number];
+}
+
 export interface EntropyHeatmapData {
   cols: number;
   rows: number;
@@ -109,6 +141,8 @@ export interface EntropyHeatmapData {
   imageHeight: number;
   /** Normalized LSB spatial entropy values [0..1] in row-major order */
   values: number[];
+  /** Raw statistical metadata for every spatial grid region in row-major order */
+  blocks: EntropyRegionStats[];
   minEntropy: number;
   meanEntropy: number;
   maxEntropy: number;
@@ -155,6 +189,28 @@ export interface FeedbackItem {
 
 export type HistoryOperation = 'encode' | 'decode';
 
+export interface HistorySecurityConfig {
+  cipher?: string;
+  kdf?: string;
+  bitsPerChannel?: 1 | 2;
+  embeddingMethod: string;
+  qrEmbedded?: boolean;
+  noiseInjection?: boolean;
+  noiseStrength?: NoiseInjectionStrength;
+  noiseSigma?: number;
+  zeroKnowledgeStorage: boolean;
+}
+
+export interface HistoryEntropyMetrics {
+  lsbEntropyBits?: number;
+  pairEntropyBits?: number;
+  psnrDb?: number;
+  mse?: number;
+  stegoQualityScore?: number;
+  snrDb?: number;
+  capacityUtilizationPct?: number;
+}
+
 export interface HistoryLogEntry {
   id: string;
   timestamp: number;
@@ -166,5 +222,18 @@ export interface HistoryLogEntry {
   payloadBytes: number;
   carrierSizeBytes?: number;
   details?: string;
+  originalSha256?: string;
+  processedSha256?: string;
+  securityConfig?: HistorySecurityConfig;
+  entropyMetrics?: HistoryEntropyMetrics;
 }
 
+export type HistoryCleanupAction = 'archive' | 'delete';
+
+export interface HistoryAutoCleanupSettings {
+  enabled: boolean;
+  action: HistoryCleanupAction;
+  retentionDays: number;
+  lastRunAt?: number;
+  lastAffectedCount?: number;
+}

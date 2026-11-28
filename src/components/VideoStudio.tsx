@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   Video,
   Lock,
@@ -20,6 +20,7 @@ import { analyzeVideo } from '../utils/steganalysis';
 import { SteganalysisReport } from '../types';
 import { FilePreview } from './FilePreview';
 import { addHistoryEntry } from '../utils/historyLog';
+import { STUDIO_ACTION_EVENT, StudioActionType } from '../utils/shortcuts';
 
 export const VideoStudio: React.FC = () => {
   const [subTab, setSubTab] = useState<'encode' | 'decode' | 'steganalysis'>('encode');
@@ -144,15 +145,26 @@ export const VideoStudio: React.FC = () => {
         password: usePassword ? password : undefined,
       });
       setEncodedResult(result);
+      const payloadBytes = new TextEncoder().encode(message).length;
       addHistoryEntry({
         operation: 'encode',
         mediaType: 'video',
         fileName: videoFile.name,
         method: 'Container Stream Atom',
         isEncrypted: usePassword && !!password,
-        payloadBytes: new TextEncoder().encode(message).length,
+        payloadBytes,
         carrierSizeBytes: result.stegoSize,
         details: `Original ${(result.originalSize / (1024 * 1024)).toFixed(2)} MB`,
+        securityConfig: {
+          cipher: usePassword && !!password ? 'AES-256-GCM' : 'None (Plaintext)',
+          kdf: usePassword && !!password ? 'PBKDF2-HMAC-SHA256 (100,000 iterations)' : undefined,
+          embeddingMethod: 'Container Stream Atom',
+          zeroKnowledgeStorage: true,
+        },
+        entropyMetrics: {
+          capacityUtilizationPct:
+            result.stegoSize > 0 ? (payloadBytes / result.stegoSize) * 100 : undefined,
+        },
       });
     } catch (err: unknown) {
       setEncodeError(err instanceof Error ? err.message : 'Encoding failed.');
@@ -186,6 +198,12 @@ export const VideoStudio: React.FC = () => {
           isEncrypted: result.isEncrypted,
           payloadBytes: new TextEncoder().encode(result.message).length,
           carrierSizeBytes: decodeFile.size,
+          securityConfig: {
+            cipher: result.isEncrypted ? 'AES-256-GCM' : 'None (Plaintext)',
+            kdf: result.isEncrypted ? 'PBKDF2-HMAC-SHA256 (100,000 iterations)' : undefined,
+            embeddingMethod: 'Container Stream Atom',
+            zeroKnowledgeStorage: true,
+          },
         });
       } else {
         // PLAUSIBLE DENIABILITY: Never reveal if the video is encrypted
@@ -197,6 +215,29 @@ export const VideoStudio: React.FC = () => {
       setIsDecoding(false);
     }
   };
+
+  const videoHandlersRef = useRef({ handleEncode, handleDecode, subTab });
+  videoHandlersRef.current = { handleEncode, handleDecode, subTab };
+
+  useEffect(() => {
+    const onStudioAction = (e: Event) => {
+      const custom = e as CustomEvent<{ action?: StudioActionType }>;
+      const action = custom.detail?.action;
+      if (action === 'encode') {
+        if (videoHandlersRef.current.subTab !== 'encode') {
+          setSubTab('encode');
+        }
+        videoHandlersRef.current.handleEncode();
+      } else if (action === 'decode') {
+        if (videoHandlersRef.current.subTab !== 'decode') {
+          setSubTab('decode');
+        }
+        videoHandlersRef.current.handleDecode();
+      }
+    };
+    window.addEventListener(STUDIO_ACTION_EVENT, onStudioAction);
+    return () => window.removeEventListener(STUDIO_ACTION_EVENT, onStudioAction);
+  }, []);
 
   const handleRunAnalysis = async (file: File) => {
     setAnalysisFile(file);

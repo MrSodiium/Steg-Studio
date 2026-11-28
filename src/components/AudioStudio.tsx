@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   Music,
   Lock,
@@ -11,17 +11,17 @@ import {
   Check,
   Sparkles,
   AlertCircle,
-  Play,
-  Pause,
   ScanEye,
   RefreshCw,
-  Sliders,
   Volume2
 } from 'lucide-react';
 import { encodeMessageInAudio, decodeMessageFromAudio } from '../utils/audioSteganography';
 import { analyzeAudio } from '../utils/steganalysis';
+import { extractAudioWaveform, AudioWaveformData } from '../utils/audioWaveform';
+import { AudioWaveformComparator, EncodedAudioTelemetry } from './AudioWaveformComparator';
 import { SteganalysisReport } from '../types';
 import { addHistoryEntry } from '../utils/historyLog';
+import { STUDIO_ACTION_EVENT, StudioActionType } from '../utils/shortcuts';
 
 interface AudioStudioProps {
   onSendToForensics?: (file: File) => void;
@@ -45,7 +45,12 @@ export const AudioStudio: React.FC<AudioStudioProps> = () => {
     duration: number;
     sampleRate: number;
     channels: number;
+    telemetry: EncodedAudioTelemetry;
   } | null>(null);
+  const [originalWaveform, setOriginalWaveform] = useState<AudioWaveformData | null>(null);
+  const [encodedWaveform, setEncodedWaveform] = useState<AudioWaveformData | null>(null);
+  const [isLoadingOriginalWaveform, setIsLoadingOriginalWaveform] = useState<boolean>(false);
+  const [isLoadingEncodedWaveform, setIsLoadingEncodedWaveform] = useState<boolean>(false);
 
   // --- DECODE STATE ---
   const [decodeFile, setDecodeFile] = useState<File | null>(null);
@@ -116,13 +121,25 @@ export const AudioStudio: React.FC<AudioStudioProps> = () => {
     setAudioFile(sampleFile);
     setAudioPreviewUrl(URL.createObjectURL(blob));
     setEncodedResult(null);
+    setEncodedWaveform(null);
+    setIsLoadingOriginalWaveform(true);
+    extractAudioWaveform(sampleFile)
+      .then((wf) => setOriginalWaveform(wf))
+      .catch(() => setOriginalWaveform(null))
+      .finally(() => setIsLoadingOriginalWaveform(false));
   };
 
   const handleAudioUpload = (file: File) => {
     setAudioFile(file);
     setAudioPreviewUrl(URL.createObjectURL(file));
     setEncodedResult(null);
+    setEncodedWaveform(null);
     setEncodeError(null);
+    setIsLoadingOriginalWaveform(true);
+    extractAudioWaveform(file)
+      .then((wf) => setOriginalWaveform(wf))
+      .catch(() => setOriginalWaveform(null))
+      .finally(() => setIsLoadingOriginalWaveform(false));
   };
 
   const handleEncode = async () => {
@@ -141,13 +158,33 @@ export const AudioStudio: React.FC<AudioStudioProps> = () => {
 
     setIsEncoding(true);
     setEncodeError(null);
+    setEncodedWaveform(null);
 
     try {
       const result = await encodeMessageInAudio(audioFile, message, {
         usePassword,
         password: usePassword ? password : undefined,
       });
-      setEncodedResult(result);
+      setEncodedResult({
+        audioUrl: result.audioUrl,
+        audioBlob: result.audioBlob,
+        duration: result.duration,
+        sampleRate: result.sampleRate,
+        channels: result.channels,
+        telemetry: {
+          snrDb: result.snrDb,
+          modifiedSamples: result.modifiedSamples,
+          totalSamples: result.totalSamples,
+          payloadSamples: result.payloadSamples,
+          diffBins: result.diffBins,
+        },
+      });
+      setIsLoadingEncodedWaveform(true);
+      extractAudioWaveform(result.audioBlob)
+        .then((wf) => setEncodedWaveform(wf))
+        .catch(() => setEncodedWaveform(null))
+        .finally(() => setIsLoadingEncodedWaveform(false));
+
       addHistoryEntry({
         operation: 'encode',
         mediaType: 'audio',
@@ -156,7 +193,20 @@ export const AudioStudio: React.FC<AudioStudioProps> = () => {
         isEncrypted: usePassword && !!password,
         payloadBytes: new TextEncoder().encode(message).length,
         carrierSizeBytes: result.audioBlob.size,
-        details: `${(result.sampleRate / 1000).toFixed(1)} kHz · ${result.duration.toFixed(1)}s`,
+        details: `${(result.sampleRate / 1000).toFixed(1)} kHz · ${result.duration.toFixed(1)}s · SNR ${result.snrDb.toFixed(1)} dB`,
+        securityConfig: {
+          cipher: usePassword && !!password ? 'AES-256-GCM' : 'None (Plaintext)',
+          kdf: usePassword && !!password ? 'PBKDF2-HMAC-SHA256 (100,000 iterations)' : undefined,
+          embeddingMethod: '16-bit PCM Sample LSB',
+          zeroKnowledgeStorage: true,
+        },
+        entropyMetrics: {
+          snrDb: result.snrDb,
+          capacityUtilizationPct:
+            result.totalSamples > 0
+              ? (result.payloadSamples / result.totalSamples) * 100
+              : undefined,
+        },
       });
     } catch (err: unknown) {
       setEncodeError(err instanceof Error ? err.message : 'Encoding failed.');
@@ -190,6 +240,12 @@ export const AudioStudio: React.FC<AudioStudioProps> = () => {
           isEncrypted: result.isEncrypted,
           payloadBytes: new TextEncoder().encode(result.message).length,
           carrierSizeBytes: decodeFile.size,
+          securityConfig: {
+            cipher: result.isEncrypted ? 'AES-256-GCM' : 'None (Plaintext)',
+            kdf: result.isEncrypted ? 'PBKDF2-HMAC-SHA256 (100,000 iterations)' : undefined,
+            embeddingMethod: '16-bit PCM Sample LSB',
+            zeroKnowledgeStorage: true,
+          },
         });
       } else {
         // PLAUSIBLE DENIABILITY: Never reveal if the audio is encrypted
@@ -201,6 +257,29 @@ export const AudioStudio: React.FC<AudioStudioProps> = () => {
       setIsDecoding(false);
     }
   };
+
+  const audioHandlersRef = useRef({ handleEncode, handleDecode, subTab });
+  audioHandlersRef.current = { handleEncode, handleDecode, subTab };
+
+  useEffect(() => {
+    const onStudioAction = (e: Event) => {
+      const custom = e as CustomEvent<{ action?: StudioActionType }>;
+      const action = custom.detail?.action;
+      if (action === 'encode') {
+        if (audioHandlersRef.current.subTab !== 'encode') {
+          setSubTab('encode');
+        }
+        audioHandlersRef.current.handleEncode();
+      } else if (action === 'decode') {
+        if (audioHandlersRef.current.subTab !== 'decode') {
+          setSubTab('decode');
+        }
+        audioHandlersRef.current.handleDecode();
+      }
+    };
+    window.addEventListener(STUDIO_ACTION_EVENT, onStudioAction);
+    return () => window.removeEventListener(STUDIO_ACTION_EVENT, onStudioAction);
+  }, []);
 
   const handleRunAnalysis = async (file: File) => {
     setAnalysisFile(file);
@@ -447,6 +526,21 @@ export const AudioStudio: React.FC<AudioStudioProps> = () => {
               </div>
             )}
           </div>
+
+          {/* Full-Width Visual Waveform Before/After Comparator */}
+          {(originalWaveform || isLoadingOriginalWaveform) && (
+            <div className="lg:col-span-12">
+              <AudioWaveformComparator
+                originalWaveform={originalWaveform}
+                encodedWaveform={encodedWaveform}
+                originalAudioUrl={audioPreviewUrl}
+                encodedAudioUrl={encodedResult?.audioUrl || null}
+                telemetry={encodedResult?.telemetry || null}
+                isLoadingOriginal={isLoadingOriginalWaveform}
+                isLoadingEncoded={isLoadingEncodedWaveform}
+              />
+            </div>
+          )}
         </div>
       )}
 

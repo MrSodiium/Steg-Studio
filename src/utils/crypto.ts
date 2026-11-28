@@ -110,3 +110,50 @@ export async function decryptWithPassword(
     throw new Error('Failed to decrypt: ' + errorMsg);
   }
 }
+
+/**
+ * Computes a lowercase hexadecimal SHA-256 digest for binary files, blobs, buffers,
+ * base64 data URLs, or UTF-8 strings using the native Web Crypto API.
+ */
+export async function computeSha256Hex(
+  input: Blob | ArrayBuffer | Uint8Array | string
+): Promise<string> {
+  let bytes: Uint8Array;
+
+  if (input instanceof Uint8Array) {
+    bytes = input;
+  } else if (input instanceof ArrayBuffer) {
+    bytes = new Uint8Array(input);
+  } else if (typeof Blob !== 'undefined' && input instanceof Blob) {
+    bytes = new Uint8Array(await input.arrayBuffer());
+  } else if (typeof input === 'string') {
+    if (input.startsWith('data:')) {
+      const commaIdx = input.indexOf(',');
+      if (commaIdx !== -1) {
+        const meta = input.slice(0, commaIdx);
+        const raw = input.slice(commaIdx + 1);
+        if (meta.includes(';base64')) {
+          const binary = atob(raw);
+          const decoded = new Uint8Array(binary.length);
+          for (let i = 0; i < binary.length; i++) {
+            decoded[i] = binary.charCodeAt(i);
+          }
+          bytes = decoded;
+        } else {
+          bytes = new TextEncoder().encode(decodeURIComponent(raw));
+        }
+      } else {
+        bytes = new TextEncoder().encode(input);
+      }
+    } else {
+      bytes = new TextEncoder().encode(input);
+    }
+  } else {
+    throw new Error('Unsupported input type for SHA-256 digest');
+  }
+
+  const digestBuffer = await crypto.subtle.digest('SHA-256', bytes as BufferSource);
+  const hashArray = Array.from(new Uint8Array(digestBuffer));
+  return hashArray.map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import {
   Upload,
   KeyRound,
@@ -15,12 +15,17 @@ import {
   FileText,
   Lock,
   Sparkles,
-  Info
+  Info,
+  QrCode
 } from 'lucide-react';
 import { decodeMessageFromImage, probeSteganographyHeader } from '../utils/steganography';
+import { computeSha256Hex } from '../utils/crypto';
+import { parseStegoQrPayload } from '../utils/qrPayload';
 import { DecodeResult } from '../types';
 import { FilePreview } from './FilePreview';
+import { PasswordStrengthMeter } from './PasswordStrengthMeter';
 import { addHistoryEntry } from '../utils/historyLog';
+import { STUDIO_ACTION_EVENT, StudioActionType } from '../utils/shortcuts';
 
 interface DecoderProps {
   initialImageSrc?: string | null;
@@ -34,6 +39,7 @@ export const Decoder: React.FC<DecoderProps> = ({ initialImageSrc, initialPasswo
     width: number;
     height: number;
     sizeBytes: number;
+    sha256?: string;
   } | null>(null);
 
   // Stego Detection Status
@@ -53,9 +59,19 @@ export const Decoder: React.FC<DecoderProps> = ({ initialImageSrc, initialPasswo
 
   // Clipboard copy state
   const [copied, setCopied] = useState<boolean>(false);
+  const [copiedQr, setCopiedQr] = useState<boolean>(false);
   const [isDragOver, setIsDragOver] = useState<boolean>(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const parsedQrPayload = useMemo(() => {
+    if (!decodeResult?.success || !decodeResult.message) return null;
+    return parseStegoQrPayload(decodeResult.message);
+  }, [decodeResult]);
+
+  const displaySecretText = parsedQrPayload
+    ? parsedQrPayload.message || parsedQrPayload.qrText
+    : decodeResult?.message || '';
 
   // Sync initial props
   useEffect(() => {
@@ -71,20 +87,23 @@ export const Decoder: React.FC<DecoderProps> = ({ initialImageSrc, initialPasswo
   }, [initialPassword]);
 
   // Load image and probe for steganographic header
-  const loadImage = (dataUrl: string, fileName: string, sizeBytes?: number) => {
+  const loadImage = (dataUrl: string, fileName: string, sizeBytes?: number, precomputedSha256?: string) => {
     setErrorMessage(null);
     setDecodeResult(null);
 
     const img = new Image();
-    img.onload = () => {
+    img.onload = async () => {
       const width = img.naturalWidth || img.width;
       const height = img.naturalHeight || img.height;
+      const sha256 =
+        precomputedSha256 ?? (await computeSha256Hex(dataUrl).catch(() => undefined));
       setImageSrc(dataUrl);
       setImageMeta({
         name: fileName,
         width,
         height,
         sizeBytes: sizeBytes || Math.round(dataUrl.length * 0.75),
+        sha256,
       });
 
       // Probe image canvas
@@ -116,9 +135,10 @@ export const Decoder: React.FC<DecoderProps> = ({ initialImageSrc, initialPasswo
 
   const handleFileUpload = (file: File) => {
     const reader = new FileReader();
-    reader.onload = (e) => {
+    reader.onload = async (e) => {
       const dataUrl = e.target?.result as string;
-      loadImage(dataUrl, file.name, file.size);
+      const sha256 = await computeSha256Hex(file).catch(() => undefined);
+      loadImage(dataUrl, file.name, file.size, sha256);
     };
     reader.readAsDataURL(file);
   };
@@ -150,6 +170,7 @@ export const Decoder: React.FC<DecoderProps> = ({ initialImageSrc, initialPasswo
           if (result.success) {
             setDecodeResult(result);
             setErrorMessage(null);
+            const decodedQr = parseStegoQrPayload(result.message);
             addHistoryEntry({
               operation: 'decode',
               mediaType: 'image',
@@ -159,6 +180,19 @@ export const Decoder: React.FC<DecoderProps> = ({ initialImageSrc, initialPasswo
               payloadBytes: result.payloadLength,
               carrierSizeBytes: imageMeta?.sizeBytes,
               details: imageMeta ? `${imageMeta.width}×${imageMeta.height}px` : undefined,
+              processedSha256: imageMeta?.sha256,
+              securityConfig: {
+                cipher: result.isEncrypted ? 'AES-256-GCM' : 'None (Plaintext)',
+                kdf: result.isEncrypted ? 'PBKDF2-HMAC-SHA256 (100,000 iterations)' : undefined,
+                bitsPerChannel: result.bitsPerChannel,
+                embeddingMethod: `${result.bitsPerChannel}-bit RGB LSB`,
+                qrEmbedded: Boolean(decodedQr),
+                zeroKnowledgeStorage: true,
+              },
+              entropyMetrics: {
+                lsbEntropyBits: result.lsbEntropyBits,
+                pairEntropyBits: result.pairEntropyBits,
+              },
             });
           } else {
             setDecodeResult(null);
@@ -182,16 +216,52 @@ export const Decoder: React.FC<DecoderProps> = ({ initialImageSrc, initialPasswo
     }
   };
 
+  const decodeHandlerRef = useRef(handleDecode);
+  decodeHandlerRef.current = handleDecode;
+
+  useEffect(() => {
+    const onStudioAction = (e: Event) => {
+      const custom = e as CustomEvent<{ action?: StudioActionType }>;
+      if (custom.detail?.action === 'decode') {
+        decodeHandlerRef.current();
+      }
+    };
+    const onCtrlEnter = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+        e.preventDefault();
+        decodeHandlerRef.current();
+      }
+    };
+    window.addEventListener(STUDIO_ACTION_EVENT, onStudioAction);
+    window.addEventListener('keydown', onCtrlEnter);
+    return () => {
+      window.removeEventListener(STUDIO_ACTION_EVENT, onStudioAction);
+      window.removeEventListener('keydown', onCtrlEnter);
+    };
+  }, []);
+
   const handleCopy = () => {
     if (!decodeResult?.message) return;
-    navigator.clipboard.writeText(decodeResult.message);
+    navigator.clipboard.writeText(displaySecretText);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
 
+  const handleCopyQrText = () => {
+    if (!parsedQrPayload?.qrText) return;
+    navigator.clipboard.writeText(parsedQrPayload.qrText);
+    setCopiedQr(true);
+    setTimeout(() => setCopiedQr(false), 2000);
+  };
+
   const handleDownloadTxt = () => {
     if (!decodeResult?.message) return;
-    const blob = new Blob([decodeResult.message], { type: 'text/plain;charset=utf-8' });
+    const textContent = parsedQrPayload
+      ? parsedQrPayload.message
+        ? `${parsedQrPayload.message}\n\n[Embedded QR Code Content]\n${parsedQrPayload.qrText}`
+        : parsedQrPayload.qrText
+      : decodeResult.message;
+    const blob = new Blob([textContent], { type: 'text/plain;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
@@ -373,6 +443,10 @@ export const Decoder: React.FC<DecoderProps> = ({ initialImageSrc, initialPasswo
                 </button>
               </div>
 
+              {password.length > 0 && (
+                <PasswordStrengthMeter password={password} context="decode" />
+              )}
+
               <div className="flex items-start gap-2 p-2.5 rounded-lg bg-slate-950 border border-slate-800 text-[11px] text-slate-400 leading-relaxed">
                 <Info className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" />
                 <span>
@@ -476,15 +550,87 @@ export const Decoder: React.FC<DecoderProps> = ({ initialImageSrc, initialPasswo
             {/* Revealed Textbox */}
             <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 shadow-inner space-y-2">
               <div className="flex items-center justify-between text-xs text-slate-500 pb-1 border-b border-slate-800/80">
-                <span>Secret Content:</span>
+                <span>
+                  {parsedQrPayload && !parsedQrPayload.message
+                    ? 'Embedded QR Payload Text:'
+                    : 'Secret Content:'}
+                </span>
                 <span className="font-mono text-emerald-400">
-                  {decodeResult.message.length} characters • {decodeResult.payloadLength} bytes
+                  {displaySecretText.length} characters • {decodeResult.payloadLength} bytes total
                 </span>
               </div>
               <pre className="text-sm text-slate-100 font-mono whitespace-pre-wrap break-words leading-relaxed select-text max-h-96 overflow-y-auto">
-                {decodeResult.message}
+                {displaySecretText}
               </pre>
             </div>
+
+            {/* Extracted Embedded QR Code Card */}
+            {parsedQrPayload && (
+              <div
+                id="decoded-embedded-qr-card"
+                className="p-4 rounded-xl bg-slate-950 border border-cyan-500/30 flex flex-col sm:flex-row items-center gap-4"
+              >
+                <div className="p-2.5 bg-white rounded-xl border border-slate-700 shrink-0 shadow-lg">
+                  <img
+                    src={parsedQrPayload.qrDataUrl}
+                    alt="Extracted embedded QR code"
+                    className="w-28 h-28 object-contain block"
+                  />
+                </div>
+
+                <div className="flex-1 min-w-0 w-full space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-cyan-300 flex items-center gap-1.5">
+                      <QrCode className="w-4 h-4" />
+                      <span>Extracted Embedded QR Code</span>
+                    </span>
+                    <span className="text-[11px] font-mono tabular-nums text-slate-400">
+                      {parsedQrPayload.size}×{parsedQrPayload.size} modules · ECC-{parsedQrPayload.ecc}
+                    </span>
+                  </div>
+
+                  <p className="text-xs font-mono text-slate-200 bg-slate-900 px-3 py-2 rounded-lg border border-slate-800 break-all">
+                    {parsedQrPayload.qrText}
+                  </p>
+
+                  <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                    <button
+                      type="button"
+                      onClick={handleCopyQrText}
+                      className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs font-semibold text-slate-200 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      {copiedQr ? (
+                        <>
+                          <Check className="w-3.5 h-3.5 text-emerald-400" />
+                          <span className="text-emerald-400">Copied QR Text</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3.5 h-3.5 text-slate-300" />
+                          <span>Copy QR Text</span>
+                        </>
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const link = document.createElement('a');
+                        link.href = parsedQrPayload.qrDataUrl;
+                        link.download = `extracted_qr_${Date.now()}.png`;
+                        document.body.appendChild(link);
+                        link.click();
+                        document.body.removeChild(link);
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>Download QR PNG</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
 
             {/* Technical Verification Details */}
             <div className="flex flex-wrap items-center gap-3 pt-2 text-xs text-slate-400">

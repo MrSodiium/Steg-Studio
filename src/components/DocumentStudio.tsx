@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   FileText,
   Lock,
@@ -27,6 +27,7 @@ import { analyzeDocument } from '../utils/steganalysis';
 import { SteganalysisReport } from '../types';
 import { FilePreview } from './FilePreview';
 import { addHistoryEntry } from '../utils/historyLog';
+import { STUDIO_ACTION_EVENT, StudioActionType } from '../utils/shortcuts';
 
 export const DocumentStudio: React.FC = () => {
   const [subTab, setSubTab] = useState<'encode' | 'decode' | 'steganalysis'>('encode');
@@ -101,6 +102,12 @@ export const DocumentStudio: React.FC = () => {
           isEncrypted: usePassword && !!password,
           payloadBytes: new TextEncoder().encode(message).length,
           details: `${coverText.length} visible chars`,
+          securityConfig: {
+            cipher: usePassword && !!password ? 'AES-256-GCM' : 'None (Plaintext)',
+            kdf: usePassword && !!password ? 'PBKDF2-HMAC-SHA256 (100,000 iterations)' : undefined,
+            embeddingMethod: 'Zero-Width Unicode',
+            zeroKnowledgeStorage: true,
+          },
         });
       } else {
         if (!uploadDocFile) {
@@ -114,14 +121,25 @@ export const DocumentStudio: React.FC = () => {
         });
         setBinaryDocResult({ downloadUrl: res.downloadUrl, size: res.stegoSize });
         setStegoTextResult(null);
+        const docPayloadBytes = new TextEncoder().encode(message).length;
         addHistoryEntry({
           operation: 'encode',
           mediaType: 'document',
           fileName: uploadDocFile.name,
           method: 'EOF Trailer Stream',
           isEncrypted: usePassword && !!password,
-          payloadBytes: new TextEncoder().encode(message).length,
+          payloadBytes: docPayloadBytes,
           carrierSizeBytes: res.stegoSize,
+          securityConfig: {
+            cipher: usePassword && !!password ? 'AES-256-GCM' : 'None (Plaintext)',
+            kdf: usePassword && !!password ? 'PBKDF2-HMAC-SHA256 (100,000 iterations)' : undefined,
+            embeddingMethod: 'EOF Trailer Stream',
+            zeroKnowledgeStorage: true,
+          },
+          entropyMetrics: {
+            capacityUtilizationPct:
+              res.stegoSize > 0 ? (docPayloadBytes / res.stegoSize) * 100 : undefined,
+          },
         });
       }
     } catch (err: unknown) {
@@ -168,6 +186,13 @@ export const DocumentStudio: React.FC = () => {
           isEncrypted: result.isEncrypted,
           payloadBytes: new TextEncoder().encode(result.message).length,
           carrierSizeBytes: decodeInputMode === 'file' && decodeFile ? decodeFile.size : undefined,
+          securityConfig: {
+            cipher: result.isEncrypted ? 'AES-256-GCM' : 'None (Plaintext)',
+            kdf: result.isEncrypted ? 'PBKDF2-HMAC-SHA256 (100,000 iterations)' : undefined,
+            embeddingMethod:
+              decodeInputMode === 'file' ? 'EOF Trailer / Document' : 'Zero-Width Unicode',
+            zeroKnowledgeStorage: true,
+          },
         });
       } else {
         // PLAUSIBLE DENIABILITY: Never reveal if the document is encrypted
@@ -179,6 +204,29 @@ export const DocumentStudio: React.FC = () => {
       setIsDecoding(false);
     }
   };
+
+  const docHandlersRef = useRef({ handleEncode, handleDecode, subTab });
+  docHandlersRef.current = { handleEncode, handleDecode, subTab };
+
+  useEffect(() => {
+    const onStudioAction = (e: Event) => {
+      const custom = e as CustomEvent<{ action?: StudioActionType }>;
+      const action = custom.detail?.action;
+      if (action === 'encode') {
+        if (docHandlersRef.current.subTab !== 'encode') {
+          setSubTab('encode');
+        }
+        docHandlersRef.current.handleEncode();
+      } else if (action === 'decode') {
+        if (docHandlersRef.current.subTab !== 'decode') {
+          setSubTab('decode');
+        }
+        docHandlersRef.current.handleDecode();
+      }
+    };
+    window.addEventListener(STUDIO_ACTION_EVENT, onStudioAction);
+    return () => window.removeEventListener(STUDIO_ACTION_EVENT, onStudioAction);
+  }, []);
 
   // Steganalysis
   const handleRunAnalysis = async (input: string | File) => {

@@ -19,109 +19,158 @@ export async function encodeMessageInAudio(
   audioFile: File | ArrayBuffer,
   message: string,
   options: { usePassword: boolean; password?: string }
-): Promise<{ audioBlob: Blob; audioUrl: string; duration: number; sampleRate: number; channels: number }> {
+): Promise<{
+  audioBlob: Blob;
+  audioUrl: string;
+  duration: number;
+  sampleRate: number;
+  channels: number;
+  snrDb: number;
+  modifiedSamples: number;
+  totalSamples: number;
+  payloadSamples: number;
+  diffBins: number[];
+}> {
   const arrayBuffer = audioFile instanceof File ? await audioFile.arrayBuffer() : audioFile;
-  const audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)();
-  const audioBuffer = await audioCtx.decodeAudioData(arrayBuffer.slice(0));
+  const audioCtx = new (window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext)();
+  try {
+    const audioBuffer = await audioCtx.decodeAudioData(arrayBuffer.slice(0));
 
-  const sampleRate = audioBuffer.sampleRate;
-  const numChannels = audioBuffer.numberOfChannels;
-  const length = audioBuffer.length;
-  const duration = audioBuffer.duration;
+    const sampleRate = audioBuffer.sampleRate;
+    const numChannels = audioBuffer.numberOfChannels;
+    const length = audioBuffer.length;
+    const duration = audioBuffer.duration;
 
-  // Prepare payload
-  const isEncrypted = options.usePassword && !!options.password && options.password.trim().length > 0;
-  let payloadBytes: Uint8Array;
-  let salt: Uint8Array | null = null;
-  let iv: Uint8Array | null = null;
+    // Prepare payload
+    const isEncrypted = options.usePassword && !!options.password && options.password.trim().length > 0;
+    let payloadBytes: Uint8Array;
+    let salt: Uint8Array | null = null;
+    let iv: Uint8Array | null = null;
 
-  if (isEncrypted && options.password) {
-    const encrypted = await encryptWithPassword(message, options.password);
-    payloadBytes = encrypted.ciphertext;
-    salt = encrypted.salt;
-    iv = encrypted.iv;
-  } else {
-    payloadBytes = new TextEncoder().encode(message);
-  }
-
-  // Construct packet:
-  // [0..3]: MAGIC ('STAU')
-  // [4]: Flags (bit 0 = isEncrypted)
-  // [5..20]: Salt (16 bytes, if encrypted)
-  // [21..32]: IV (12 bytes, if encrypted)
-  // [33..36]: Length (uint32 BE)
-  // [37..]: Payload Bytes
-  let packetLength = 4 + 1 + 4 + payloadBytes.length;
-  if (isEncrypted && salt && iv) {
-    packetLength += 16 + 12;
-  }
-
-  const packet = new Uint8Array(packetLength);
-  packet.set(AUDIO_MAGIC, 0);
-  packet[4] = isEncrypted ? 0x01 : 0x00;
-
-  let offset = 5;
-  if (isEncrypted && salt && iv) {
-    packet.set(salt, offset);
-    offset += 16;
-    packet.set(iv, offset);
-    offset += 12;
-  }
-
-  const view = new DataView(packet.buffer);
-  view.setUint32(offset, payloadBytes.length, false);
-  offset += 4;
-  packet.set(payloadBytes, offset);
-
-  // Convert float audio channels to 16-bit PCM
-  const totalSamples = length * numChannels;
-  const capacityBytes = Math.floor(totalSamples / 8);
-
-  if (packet.length > capacityBytes) {
-    throw new Error(
-      `Payload size (${packet.length} bytes) exceeds audio capacity (${capacityBytes} bytes). Please use a longer audio track.`
-    );
-  }
-
-  // Interleaved 16-bit PCM buffer
-  const pcmData = new Int16Array(totalSamples);
-  let pcmIdx = 0;
-  for (let i = 0; i < length; i++) {
-    for (let ch = 0; ch < numChannels; ch++) {
-      const channelData = audioBuffer.getChannelData(ch);
-      const s = Math.max(-1, Math.min(1, channelData[i]));
-      pcmData[pcmIdx++] = s < 0 ? s * 0x8000 : s * 0x7fff;
+    if (isEncrypted && options.password) {
+      const encrypted = await encryptWithPassword(message, options.password);
+      payloadBytes = encrypted.ciphertext;
+      salt = encrypted.salt;
+      iv = encrypted.iv;
+    } else {
+      payloadBytes = new TextEncoder().encode(message);
     }
-  }
 
-  // Embed packet bits into LSB of 16-bit samples
-  let byteIdx = 0;
-  let bitIdx = 0;
-  const totalBits = packet.length * 8;
-
-  for (let i = 0; i < pcmData.length && (byteIdx * 8 + bitIdx < totalBits); i++) {
-    const bit = (packet[byteIdx] >> (7 - bitIdx)) & 1;
-    pcmData[i] = (pcmData[i] & ~1) | bit;
-
-    bitIdx++;
-    if (bitIdx === 8) {
-      bitIdx = 0;
-      byteIdx++;
+    // Construct packet:
+    // [0..3]: MAGIC ('STAU')
+    // [4]: Flags (bit 0 = isEncrypted)
+    // [5..20]: Salt (16 bytes, if encrypted)
+    // [21..32]: IV (12 bytes, if encrypted)
+    // [33..36]: Length (uint32 BE)
+    // [37..]: Payload Bytes
+    let packetLength = 4 + 1 + 4 + payloadBytes.length;
+    if (isEncrypted && salt && iv) {
+      packetLength += 16 + 12;
     }
+
+    const packet = new Uint8Array(packetLength);
+    packet.set(AUDIO_MAGIC, 0);
+    packet[4] = isEncrypted ? 0x01 : 0x00;
+
+    let offset = 5;
+    if (isEncrypted && salt && iv) {
+      packet.set(salt, offset);
+      offset += 16;
+      packet.set(iv, offset);
+      offset += 12;
+    }
+
+    const view = new DataView(packet.buffer);
+    view.setUint32(offset, payloadBytes.length, false);
+    offset += 4;
+    packet.set(payloadBytes, offset);
+
+    // Convert float audio channels to 16-bit PCM
+    const totalSamples = length * numChannels;
+    const capacityBytes = Math.floor(totalSamples / 8);
+
+    if (packet.length > capacityBytes) {
+      throw new Error(
+        `Payload size (${packet.length} bytes) exceeds audio capacity (${capacityBytes} bytes). Please use a longer audio track.`
+      );
+    }
+
+    // Interleaved 16-bit PCM buffer
+    const pcmData = new Int16Array(totalSamples);
+    let pcmIdx = 0;
+    for (let i = 0; i < length; i++) {
+      for (let ch = 0; ch < numChannels; ch++) {
+        const channelData = audioBuffer.getChannelData(ch);
+        const s = Math.max(-1, Math.min(1, channelData[i]));
+        pcmData[pcmIdx++] = s < 0 ? s * 0x8000 : s * 0x7fff;
+      }
+    }
+
+    // Embed packet bits into LSB of 16-bit samples while tracking exact signal vs noise telemetry
+    let byteIdx = 0;
+    let bitIdx = 0;
+    const totalBits = packet.length * 8;
+    const binCount = 240;
+    const diffBinHits = new Uint32Array(binCount);
+    const diffBinTotals = new Uint32Array(binCount);
+    let modifiedSamples = 0;
+    let sumSignalSq = 0;
+    let sumNoiseSq = 0;
+
+    for (let i = 0; i < pcmData.length; i++) {
+      const orig = pcmData[i];
+      sumSignalSq += orig * orig;
+      const binIdx = Math.min(binCount - 1, Math.floor((i / pcmData.length) * binCount));
+      diffBinTotals[binIdx]++;
+
+      if (byteIdx * 8 + bitIdx < totalBits) {
+        const bit = (packet[byteIdx] >> (7 - bitIdx)) & 1;
+        const next = (orig & ~1) | bit;
+        if (next !== orig) {
+          modifiedSamples++;
+          sumNoiseSq += 1;
+          diffBinHits[binIdx]++;
+        }
+        pcmData[i] = next;
+
+        bitIdx++;
+        if (bitIdx === 8) {
+          bitIdx = 0;
+          byteIdx++;
+        }
+      }
+    }
+
+    const diffBins: number[] = new Array(binCount);
+    for (let b = 0; b < binCount; b++) {
+      diffBins[b] = diffBinTotals[b] > 0 ? diffBinHits[b] / diffBinTotals[b] : 0;
+    }
+
+    const snrDb =
+      sumNoiseSq === 0
+        ? 99.9
+        : Number((10 * Math.log10(Math.max(1, sumSignalSq) / sumNoiseSq)).toFixed(2));
+
+    // Build standard WAV file
+    const wavBuffer = createWavFile(pcmData, numChannels, sampleRate);
+    const audioBlob = new Blob([wavBuffer], { type: 'audio/wav' });
+    const audioUrl = URL.createObjectURL(audioBlob);
+
+    return {
+      audioBlob,
+      audioUrl,
+      duration,
+      sampleRate,
+      channels: numChannels,
+      snrDb,
+      modifiedSamples,
+      totalSamples,
+      payloadSamples: Math.min(totalSamples, totalBits),
+      diffBins,
+    };
+  } finally {
+    audioCtx.close().catch(() => {});
   }
-
-  // Build standard WAV file
-  const wavBuffer = createWavFile(pcmData, numChannels, sampleRate);
-  const audioBlob = new Blob([wavBuffer], { type: 'audio/wav' });
-  const audioUrl = URL.createObjectURL(audioBlob);
-
-  return {
-    audioBlob,
-    audioUrl,
-    duration,
-    sampleRate,
-    channels: numChannels,
-  };
 }
 
 /**
